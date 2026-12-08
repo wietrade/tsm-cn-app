@@ -5,8 +5,8 @@ export default defineConfig({
   plugins: [vue()],
   build: {
     target: 'esnext',
-    minify: 'terser',
-    outDir: '../dist',
+    minify: 'esbuild',
+    outDir: 'dist',
   },
   server: {
     port: 5173,
