@@ -6,3 +6,5 @@ src-tauri/target/
 config.local.js
 *.log
 .DS_Store
+
+src-tauri/gen/schemas/

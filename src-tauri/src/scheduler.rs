@@ -3,7 +3,7 @@ use crate::sync;
 use chrono::Local;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::Manager;
+use tauri::Emitter;
 use tokio::time::{interval, Duration};
 
 #[derive(Debug, Clone)]
@@ -126,7 +126,7 @@ impl SyncScheduler {
                 println!("  - Failed: {}", result.failed);
 
                 // 发送事件到前端
-                let _ = app_handle.emit_all("sync_completed", &result);
+                let _ = app_handle.emit("sync_completed", &result);
 
                 // 发送通知（如果启用）
                 Self::send_notification(app_handle, format!(
@@ -138,7 +138,7 @@ impl SyncScheduler {
                 eprintln!("✗ Sync failed: {}", e);
 
                 // 发送事件到前端
-                let _ = app_handle.emit_all("sync_failed", e.to_string());
+                let _ = app_handle.emit("sync_failed", e.to_string());
 
                 // 发送错误通知
                 Self::send_notification(app_handle, format!("✗ 同步失败: {}", e));

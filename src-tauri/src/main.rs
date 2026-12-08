@@ -115,6 +115,7 @@ struct SchedulerStatus {
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(Mutex::new(AppState {
             config: None,
             syncing: false,
