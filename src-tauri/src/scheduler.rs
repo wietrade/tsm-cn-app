@@ -3,6 +3,7 @@ use crate::sync;
 use chrono::Local;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use tauri::Manager;
 use tokio::time::{interval, Duration};
 
 #[derive(Debug, Clone)]
@@ -70,7 +71,7 @@ impl SyncScheduler {
         Self::perform_single_sync(&config, &app_handle, &last_sync_time).await;
 
         // 计算同步间隔
-        let interval_minutes = config.interval.unwrap_or(15) as u64;
+        let interval_minutes = config.interval as u64;
         let interval_duration = Duration::from_secs(interval_minutes * 60);
 
         let mut ticker = interval(interval_duration);
@@ -87,7 +88,8 @@ impl SyncScheduler {
             }
 
             // 检查是否自动同步仍然启用
-            if let Ok(current_config) = AppConfig::load() {
+            let current_config = AppConfig::load().ok().flatten();
+            if let Some(current_config) = current_config {
                 if !current_config.auto_sync {
                     println!("ℹ Auto sync is disabled, waiting...");
                     continue;
@@ -144,13 +146,9 @@ impl SyncScheduler {
         }
     }
 
+    #[allow(unused_variables)]
     fn send_notification(app_handle: &tauri::AppHandle, message: String) {
-        // 使用系统通知（如果支持）
-        #[cfg(not(target_os = "linux"))]
-        {
-            let _ = app_handle.shell_scope().execute(&message, &[]);
-        }
-
+        // 系统通知留待后续接入 tauri 的 notification feature
         println!("📢 {}", message);
     }
 }

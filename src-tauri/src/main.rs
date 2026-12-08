@@ -47,31 +47,29 @@ async fn save_config(config: AppConfig) -> Result<(), String> {
 
 #[tauri::command]
 async fn detect_game_dir() -> Result<Option<String>, String> {
-    sync::detect_game_dir().map_err(|e| e.to_string())
+    sync::detect_game_dir().await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 async fn detect_accounts(wow_dir: String) -> Result<Vec<AccountInfo>, String> {
-    sync::detect_accounts(&wow_dir).map_err(|e| e.to_string())
+    sync::detect_accounts(&wow_dir).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 async fn start_sync(config: AppConfig, state: State<'_, Mutex<AppState>>) -> Result<SyncResult, String> {
-    let mut app_state = state.lock().unwrap();
-
-    if app_state.syncing {
-        return Err("已有同步在进行中".to_string());
+    {
+        let mut app_state = state.lock().unwrap();
+        if app_state.syncing {
+            return Err("已有同步在进行中".to_string());
+        }
+        app_state.syncing = true;
+        app_state.config = Some(config.clone());
     }
-
-    app_state.syncing = true;
-    app_state.config = Some(config.clone());
-    drop(app_state);
 
     let result = sync::perform_sync(&config).await
         .map_err(|e| e.to_string());
 
-    let mut app_state = state.lock().unwrap();
-    app_state.syncing = false;
+    state.lock().unwrap().syncing = false;
 
     result
 }
@@ -128,7 +126,6 @@ fn main() {
             detect_game_dir,
             detect_accounts,
             start_sync,
-            get_sync_status,
             start_auto_sync,
             stop_auto_sync,
             get_scheduler_status,
