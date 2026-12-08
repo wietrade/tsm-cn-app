@@ -86,7 +86,7 @@ pub async fn detect_accounts(wow_dir: &str) -> Result<Vec<crate::AccountInfo>, B
 
 fn extract_keys_from_scan(content: &str) -> Option<(String, String)> {
     // 匹配扫描记录: "时间#服务器键#区域键#..."
-    let re = regex::Regex::new(r#""(\d{9,11})#([^"#]+)#([^"#]+)#"#).ok()?;
+    let re = regex::Regex::new(r##""(\d{9,11})#([^"#]+)#([^"#]+)#"##).ok()?;
 
     if let Some(caps) = re.captures(content) {
         let realm_key = caps.get(2)?.as_str().to_string();
