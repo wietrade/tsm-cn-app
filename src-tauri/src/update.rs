@@ -1,5 +1,5 @@
 // 程序自身更新检查：依次尝试自定义域名、GitHub Pages、自建 API，任一可用即可。
-//   https://up.nowhub.org/update.json                    （app 仓库 docs/ + 自定义域名）
+//   https://www3.nowhub.org/update.json                  （app 仓库 docs/ + 自定义域名）
 //   https://wietrade.github.io/tsm-cn-app/update.json    （GitHub Pages 默认域名）
 //   https://api-tsmcn.nowhub.org/api/v1/app/update       （自建服务器 data/app-update.json）
 
@@ -10,7 +10,7 @@ use std::time::Duration;
 use crate::addons::compare_versions;
 
 pub const APP_UPDATE_URLS: &[&str] = &[
-    "https://up.nowhub.org/update.json",
+    "https://www3.nowhub.org/update.json",
     "https://wietrade.github.io/tsm-cn-app/update.json",
     "https://api-tsmcn.nowhub.org/api/v1/app/update",
 ];
