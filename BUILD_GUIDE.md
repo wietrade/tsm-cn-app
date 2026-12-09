@@ -53,7 +53,7 @@
 ### 1. 克隆和安装
 
 ```bash
-git clone https://github.com/你的用户名/tsm-cn-server.git
+git clone https://github.com/wietrade/tsm-cn-app.git
 cd tsm-cn-server/app
 npm install
 ```
@@ -73,13 +73,21 @@ npm run tauri dev
 - 同步流程
 - 日志显示
 
-### 3. 生成发布版本
+> ⚠️ **必须注入 API 密钥**：服务器地址写死在 `src-tauri/src/config.rs`，但 API 密钥是编译期从环境变量读的（`option_env!("TSM_CN_API_KEY")`）。不注入的话，打出来的包同步会报「内置 API 密钥缺失」。
+>
+> ```powershell
+> $env:TSM_CN_API_KEY="<你的密钥>"      # PowerShell
+> ```
+> ```bash
+> export TSM_CN_API_KEY="<你的密钥>"    # bash / zsh
+> ```
 
+### 3. 生成发布版本
 #### 在 Windows 上构建 EXE
 
 ```bash
-npm run tauri build
-# 输出：src-tauri/target/release/TSM_CN_App.exe (~30-40 MB)
+npx tauri build
+# 输出：src-tauri/target/release/tsm-cn-app.exe + bundle/msi/*.msi
 ```
 
 **测试 EXE：**
@@ -91,8 +99,8 @@ npm run tauri build
 #### 在 macOS 上构建 DMG
 
 ```bash
-npm run tauri build
-# 输出：src-tauri/target/release/bundle/dmg/TSM_CN_App.dmg (~35-45 MB)
+npx tauri build
+# 输出：src-tauri/target/release/bundle/dmg/*.dmg
 ```
 
 **测试 DMG：**
@@ -104,7 +112,7 @@ npm run tauri build
 #### 在 Linux 上构建 AppImage
 
 ```bash
-npm run tauri build
+npx tauri build
 # 输出：src-tauri/target/release/bundle/appimage/tsm-cn-app_*.AppImage (~25-35 MB)
 ```
 
@@ -132,7 +140,7 @@ chmod +x tsm-cn-app_*.AppImage
 1. 确保已安装 Rust：`rustc --version`
 2. 更新 Rust：`rustup update`
 3. 清空构建缓存：`rm -rf src-tauri/target`
-4. 重新构建：`npm run tauri build`
+4. 重新构建：`npx tauri build`
 
 ### Q: 在 macOS 上编译很慢？
 
@@ -159,20 +167,14 @@ strip = true         # 移除符号
 
 **A:** 参考 Tauri 官方文档的代码签名部分。需要有效的开发者证书。
 
-## 发布工作流
+## 发布工作流（概要）
 
-### 本地构建
-1. 在各平台上运行 `npm run tauri build`
-2. 收集生成的文件（EXE、DMG、AppImage）
-3. 手动上传到 GitHub Release
+1. 本地 `npx tauri build` 自测 → 得到 exe / MSI
+2. 提交并打标签 `git tag vX.Y.Z` 推送 → GitHub Actions 自动构建三平台
+3. 建 Release 挂上安装包
+4. 改 `docs/update.json` 的 `latest` → 客户端启动即提示更新
 
-### 自动化构建（GitHub Actions）
-1. 推送代码到 GitHub
-2. GitHub Actions 在各平台上自动构建
-3. 自动生成 Release 页面
-4. 用户可直接下载
-
-详见 `GitHub Actions CI/CD 配置指南`。
+完整命令见下方「发布一个版本（完整流程）」。
 
 ## 验证检查清单
 
@@ -197,15 +199,73 @@ strip = true         # 移除符号
 
 ## 资源链接
 
-- [Tauri 官方文档](https://tauri.app/v1/guides/building/)
+- [Tauri 官方文档](https://tauri.app/start/)
 - [Rust 官方文档](https://www.rust-lang.org/learn)
 - [Vue 3 官方文档](https://vuejs.org/guide/)
+
+## 发布一个版本（完整流程）
+
+当前 CI 已配好（`.github/workflows/tauri-build.yml`，仅 `tag v*` 或手动触发）。
+
+### 1. 改版本号（三处必须一致）
+
+- `package.json` → `"version"`
+- `src-tauri/Cargo.toml` → `version`
+- `src-tauri/tauri.conf.json` → `"version"`
+
+### 2. 本地打包并自测
+
+```powershell
+$env:TSM_CN_API_KEY="<api-key>"
+npx tauri build
+# 产物：src-tauri/target/release/tsm-cn-app.exe
+#       src-tauri/target/release/bundle/msi/TSM CN App_<版本>_x64_en-US.msi
+```
+
+### 3. 提交 + 打标签（会触发 CI 三平台构建）
+
+```bash
+git add -A
+git commit -m "chore: 版本号升至 X.Y.Z"
+git push origin main
+
+git tag -a vX.Y.Z -m "TSM CN App vX.Y.Z"
+git push origin vX.Y.Z
+```
+
+> CI 需要仓库 Secret `TSM_CN_API_KEY`（Settings → Secrets and variables → Actions），
+> 否则 CI 产出的包没有密钥。本地打包用环境变量，二者互不影响。
+
+### 4. 建 Release
+
+```bash
+gh release create vX.Y.Z --title "TSM CN App vX.Y.Z" --notes-file notes.md \
+  "TSM CN App_X.Y.Z_x64_en-US.msi" tsm-cn-app.exe
+# 需要 macOS 包时，从 CI artifacts 下载 *aarch64.dmg 再 gh release upload
+```
+
+### 5. 更新线上清单（客户端下次启动就会提示更新）
+
+改 `docs/update.json`：
+
+```json
+{
+  "latest": "X.Y.Z",
+  "publishedAt": "YYYY-MM-DD",
+  "releaseUrl": "https://github.com/wietrade/tsm-cn-app/releases/latest",
+  "notes": "本版变更",
+  "downloads": { "windows": "...", "macos": "...", "linux": "..." }
+}
+```
+
+推送后 GitHub Pages 几十秒生效，地址：`https://www3.nowhub.org/update.json`。
+同时建议同步一份到服务器（`backend/data/app-update.json` → `/api/v1/app/update`）作为兜底。
 
 ## 下一步
 
 1. ✅ 完成本地构建和测试
-2. ⏳ 配置 GitHub Actions 自动构建
-3. ⏳ 创建 Release 页面
+2. ✅ GitHub Actions 自动构建（tag 触发）
+3. ✅ 创建 Release 页面
 4. ⏳ 分享给用户使用
 
 ---

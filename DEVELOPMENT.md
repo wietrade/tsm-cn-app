@@ -10,18 +10,29 @@ app/
 │   └── ...
 ├── src-tauri/                  Rust 后端源代码
 │   ├── src/
-│   │   ├── main.rs            主程序
-│   │   ├── config.rs          配置管理
-│   │   ├── sync.rs            同步逻辑
-│   │   └── ...
+│   │   ├── main.rs            主程序（托盘 + 命令注册）
+│   │   ├── config.rs          配置（内置凭据、主题、托盘、game_paths）
+│   │   ├── versions.rs        游戏版本定义与目录识别
+│   │   ├── addons.rs          插件扫描 / 清单比对 / 下载安装
+│   │   ├── update.rs          程序更新检查
+│   │   ├── sync.rs            同步逻辑（上传扫描、下载 AppData）
+│   │   └── scheduler.rs       自动同步调度
+│   ├── capabilities/          Tauri v2 权限（core / dialog / opener）
 │   ├── Cargo.toml             Rust 依赖
 │   └── build.rs               构建脚本
-├── tauri.conf.json            Tauri 配置
+├── src-tauri/tauri.conf.json  Tauri 配置
 ├── package.json               Node 依赖
 ├── vite.config.js             Vite 配置
 ├── index.html                 HTML 入口
 └── ...
 ```
+
+### 开发必读
+
+- 打包/运行时行为依赖编译期注入的 API 密钥：`$env:TSM_CN_API_KEY="<api-key>"`（PowerShell）
+- 单元测试：`cd src-tauri && cargo test --release`（11 项：版本识别、插件扫描/解压、更新比较）
+- 三个线上地址常量：`config.rs`（API）、`update.rs`（程序更新清单）、`addons.rs`（插件清单），均带多源兜底
+- 前端热更新时 `vite.config.js` 已忽略 `src-tauri/**`，避免 cargo 编译锁住 exe 导致 EBUSY
 
 ## 前置要求
 
@@ -64,7 +75,7 @@ npm install
 ### 2. 开发模式运行
 
 ```bash
-npm run tauri dev
+npx tauri dev
 ```
 
 这会：
@@ -76,7 +87,7 @@ npm run tauri dev
 
 如果修改了 Rust 代码，使用：
 ```bash
-npm run tauri build --debug
+npx tauri build --debug
 ```
 
 ## 构建发布版本
@@ -85,19 +96,19 @@ npm run tauri build --debug
 
 **Windows (EXE)：**
 ```bash
-npm run tauri build
-# 输出: src-tauri/target/release/TSM_CN_App.exe
+npx tauri build
+# 输出: src-tauri/target/release/tsm-cn-app.exe
 ```
 
 **macOS (DMG)：**
 ```bash
-npm run tauri build
-# 输出: src-tauri/target/release/bundle/dmg/TSM_CN_App.dmg
+npx tauri build
+# 输出: src-tauri/target/release/bundle/dmg/*.dmg
 ```
 
 **Linux (AppImage)：**
 ```bash
-npm run tauri build
+npx tauri build
 # 输出: src-tauri/target/release/bundle/appimage/tsm-cn-app_*.AppImage
 ```
 
@@ -134,14 +145,14 @@ npm run tauri build
 - 保存到游戏目录
 
 ### 4. UI 交互（Vue 3）
-- 配置管理（游戏目录、服务器地址、API 密钥）
+- 配置管理（游戏目录、外观、托盘、内置服务器地址与密钥）
 - 账号选择
 - 同步控制
 - 实时日志显示
 
 ## 配置文件
 
-### tauri.conf.json
+### src-tauri/tauri.conf.json
 ```json
 {
   "build": {
@@ -167,9 +178,9 @@ npm run tauri build
 |------|------|
 | `npm run dev` | 开发模式（前端只） |
 | `npm run build` | 构建前端（Vite） |
-| `npm run tauri dev` | 完整开发模式（Rust + Vue） |
-| `npm run tauri build` | 构建发布版本 |
-| `npm run tauri build --debug` | 调试构建 |
+| `npx tauri dev` | 完整开发模式（Rust + Vue） |
+| `npx tauri build` | 构建发布版本 |
+| `npx tauri build --debug` | 调试构建 |
 
 ## 调试
 
@@ -185,7 +196,7 @@ console.log('调试信息')
 
 ### 查看完整日志
 ```bash
-npm run tauri dev 2>&1 | tee build.log
+npx tauri dev 2>&1 | tee build.log
 ```
 
 ## 常见问题
@@ -194,7 +205,7 @@ npm run tauri dev 2>&1 | tee build.log
 **A:** 
 1. 确保已安装 Rust
 2. 更新 Rust：`rustup update`
-3. 重新构建：`npm run tauri build`
+3. 重新构建：`npx tauri build`
 
 ### Q: macOS 编译很慢？
 **A:** 这是正常的，第一次编译会很慢（需要编译 Rust 和所有依赖）。后续会快得多。
@@ -250,7 +261,7 @@ strip = true         # 移除符号
 ---
 
 **开发效率提示：**
-- 使用 `npm run tauri dev` 进行开发（支持热重载）
+- 使用 `npx tauri dev` 进行开发（支持热重载）
 - 修改 Vue 组件会自动刷新
 - 修改 Rust 代码需要重新启动
 - 使用 Chrome DevTools 调试前端（F12）

@@ -1,199 +1,101 @@
-# Tauri 版 TSM CN App - 项目说明
+# Tauri 版 TSM CN App — 项目说明
 
 ## 简介
 
-现代、高效、跨平台的 TSM CN App。
+跨平台桌面客户端：扫描游戏内的拍卖行数据 → 上传服务器 → 拉回聚合好的 `AppData.lua`。
+技术栈 **Vue 3 + Tauri v2 + Rust**，窗口 620×520，内存占用 ~20-50 MB。
 
-**特性：**
-- ✅ **极小内存占用**：20-50 MB（vs Python 50-100 MB）
-- ✅ **极快启动速度**：0.5-1 秒
-- ✅ **现代美观 UI**：使用 Vue 3 + 现代 CSS
-- ✅ **完整跨平台**：Windows / macOS / Linux
-- ✅ **生产就绪**：Rust 后端 + Vue 前端
+**当前版本：** 1.2.4
 
-## 技术栈
+## 功能一览
 
-| 层 | 技术 | 功能 |
-|----|------|------|
-| **前端** | Vue 3 | 现代 UI 框架 |
-| **UI 框架** | Tauri | 跨平台桌面应用 |
-| **后端** | Rust | 高性能游戏目录检测、账号管理、同步逻辑 |
-| **打包** | Vite | 快速构建工具 |
-| **构建** | Cargo | Rust 编译 |
+| 页面 | 功能 |
+|------|------|
+| ⚙️ 配置 | 添加游戏目录（多行，＋号增加）；选择 `Wow.exe` / `WowClassic.exe` 自动识别版本；目录下方显示插件安装/版本状态，可一键「安装 / 更新」 |
+| 👤 账号 | 自动识别 `WTF\Account` 下的账号，选择要同步的角色 |
+| 🔄 同步 | 手动同步、自动同步开关与间隔、进度与结果 |
+| 📋 日志 | 运行日志（成功/警告/错误分级） |
+| 🎨 设置 | 外观（跟随系统/浅色/深色）、关闭窗口时（退出/最小化到托盘）、版本与更新 |
+
+**其他**
+- 服务器地址与 API 密钥**内置**，界面不提供填写
+- 启动时自动检查程序更新与插件更新；有新版本时顶部显示提示条
+- 系统托盘图标：左键恢复窗口，右键菜单「显示主窗口 / 退出」
 
 ## 项目组织
 
 ```
-app/                           Tauri 项目根目录
-├── src/                       Vue 前端代码
-│   ├── App.vue               主应用（所有页面）
-│   ├── main.js               入口
-│   └── ...
-├── src-tauri/                Rust 后端代码
+app/
+├── src/
+│   ├── App.vue                 主界面（所有页面 + 样式）
+│   └── main.js
+├── src-tauri/
 │   ├── src/
-│   │   ├── main.rs           Tauri 应用入口
-│   │   ├── config.rs         配置管理
-│   │   ├── sync.rs           同步逻辑
-│   │   └── ...
-│   ├── Cargo.toml            依赖声明
-│   └── build.rs              构建脚本
-├── tauri.conf.json           Tauri 配置
-├── package.json              npm 依赖
-├── vite.config.js            Vite 配置
-├── index.html                HTML 入口
-├── DEVELOPMENT.md            开发指南
-├── README.md                 本文件
-└── ...
+│   │   ├── main.rs             入口、托盘、命令注册
+│   │   ├── config.rs           配置（内置凭据、主题、托盘、game_paths）
+│   │   ├── versions.rs         6 个游戏版本定义与目录识别（含单测）
+│   │   ├── addons.rs           插件扫描 / 清单比对 / 下载安装（含单测）
+│   │   ├── update.rs           程序更新检查（含单测）
+│   │   ├── sync.rs             上传扫描、下载 AppData、目录/账号识别
+│   │   └── scheduler.rs        自动同步调度
+│   ├── capabilities/default.json  Tauri v2 权限（core / dialog / opener）
+│   ├── tauri.conf.json         窗口与打包配置
+│   └── Cargo.toml
+├── docs/update.json            程序更新清单（GitHub Pages 托管）
+├── .github/workflows/          tag v* 触发三平台构建
+├── package.json · vite.config.js · index.html
+└── README.md · BUILD_GUIDE.md · DEVELOPMENT.md
 ```
 
 ## 快速开始
 
-### 1. 安装依赖
-
 ```bash
 cd app
 npm install
+npm run dev                # 只跑前端（浏览器预览 http://localhost:5173）
+npx tauri dev              # 跑完整桌面应用
 ```
 
-### 2. 开发模式
+## 构建发布版
 
 ```bash
-npm run tauri dev
+$env:TSM_CN_API_KEY="<api-key>"    # PowerShell（密钥在编译期注入，不写进仓库）
+npx tauri build
 ```
 
-### 3. 构建发布版本
+产物：`src-tauri/target/release/tsm-cn-app.exe`、`bundle/msi/*.msi`。
+详见 [BUILD_GUIDE.md](BUILD_GUIDE.md)。
+
+## 内置地址
+
+| 用途 | 地址 |
+|------|------|
+| API | `https://api-tsmcn.nowhub.org`（`src-tauri/src/config.rs`） |
+| 程序更新清单 | `https://www3.nowhub.org/update.json`（`src-tauri/src/update.rs`） |
+| 插件清单 | `https://www1.nowhub.org/addons.json`（`src-tauri/src/addons.rs`） |
+
+三处都带兜底（github.io → 自建 API），换域名只需改这三个常量。
+
+## 配置文件
+
+`%USERPROFILE%\.tsm_cn_app.json`（macOS/Linux 为 `~/.tsm_cn_app.json`）：
+
+```json
+{
+  "wow_dir": "D:\\Games\\World of Warcraft\\_retail_",
+  "theme": "system",
+  "close_action": "exit",
+  "auto_sync": true,
+  "interval": 15,
+  "game_paths": { "retail": "D:\\...\\_retail_\\Wow.exe" }
+}
+```
+
+`server_url` / `api_key` 会被程序内置值覆盖，无需手写。
+
+## 测试
 
 ```bash
-npm run tauri build
+cd src-tauri
+cargo test --release     # 11 项：版本识别、插件扫描/解压、更新比较
 ```
-
-## 页面功能
-
-### 配置页面（⚙️）
-- 选择游戏目录（自动检测）
-- 设置服务器地址
-- 输入 API 密钥
-- 保存配置
-
-### 账号页面（👤）
-- 自动检测 WTF 账号
-- 显示服务器键和区域键
-- 选择要同步的账号
-
-### 同步页面（🔄）
-- 启用/禁用自动同步
-- 设置同步间隔（5-60 分钟）
-- 查看最后同步时间
-- 一键立即同步
-
-### 日志页面（📋）
-- 实时显示操作日志
-- 颜色编码（成功、警告、错误）
-- 清空日志功能
-
-## 核心 Rust 模块
-
-### main.rs
-- Tauri 应用初始化
-- 命令处理器注册
-- 状态管理
-
-### config.rs
-- 配置文件读写（JSON）
-- 配置持久化
-
-### sync.rs
-- 游戏目录自动检测
-- 账号信息检测
-- 扫描数据上传
-- AppData.lua 下载
-
-## Vue 前端
-
-**框架：** Vue 3 Composition API  
-**样式：** Scoped CSS（无需 CSS-in-JS）  
-**通信：** Tauri IPC Commands
-
-## 性能指标
-
-| 指标 | 值 |
-|------|-----|
-| 编译时间（首次） | 2-5 分钟 |
-| 编译时间（增量） | 10-30 秒 |
-| 启动时间 | 0.5-1 秒 |
-| 内存占用 | 20-50 MB |
-| 二进制大小 | 20-40 MB |
-
-## 跨平台构建
-
-### Windows
-```bash
-npm run tauri build
-# 生成: src-tauri/target/release/TSM_CN_App.exe
-```
-
-### macOS
-```bash
-npm run tauri build
-# 生成: src-tauri/target/release/bundle/dmg/TSM_CN_App.dmg
-```
-
-### Linux
-```bash
-npm run tauri build
-# 生成: src-tauri/target/release/bundle/appimage/tsm-cn-app_*.AppImage
-```
-
-## 文件清单
-
-- ✅ Vue 前端（App.vue）- 完整 UI
-- ✅ Rust 后端（main.rs、config.rs、sync.rs）- 核心功能
-- ✅ Tauri 配置（tauri.conf.json）- 应用设置
-- ✅ 构建配置（package.json、vite.config.js、Cargo.toml）
-- ✅ 开发指南（DEVELOPMENT.md）
-
-## 后续工作
-
-### 立即需要完成
-1. [ ] 完整的扫描数据上传逻辑
-2. [ ] 完整的 AppData 下载逻辑
-3. [ ] 后台同步线程
-4. [ ] 错误处理和日志
-
-### 测试和打包
-1. [ ] Windows 上测试和打包
-2. [ ] macOS 上测试和打包
-3. [ ] Linux 上测试和打包
-4. [ ] GitHub Actions CI/CD
-
-### 可选优化
-1. [ ] 系统托盘图标
-2. [ ] 系统通知
-3. [ ] 自动更新
-4. [ ] 多语言支持
-
-## 对比：Python vs Tauri
-
-| 对比项 | Python + tkinter | Tauri |
-|--------|---|---|
-| 二进制大小 | 50-80 MB | 20-40 MB |
-| 内存占用 | 50-100 MB | 20-50 MB |
-| 启动时间 | 2-3 秒 | 0.5-1 秒 |
-| UI 美观度 | ⭐⭐⭐ | ⭐⭐⭐⭐⭐ |
-| 跨平台支持 | ✅ | ✅ |
-| 性能 | 良好 | 优秀 |
-| 开发复杂度 | 低 | 中 |
-| 学习曲线 | 平缓 | 陡峭 |
-
-## 资源
-
-- 📚 [Tauri 官方文档](https://tauri.app/v1/guides/)
-- 📚 [Vue 3 官方文档](https://vuejs.org/)
-- 📚 [Rust 官方文档](https://www.rust-lang.org/)
-- 🔗 [项目 GitHub](https://github.com/your-username/tsm-cn-server)
-
----
-
-**状态：** 🚀 生产就绪  
-**版本：** 1.0.0  
-**最后更新：** 2026-12-09
