@@ -71,11 +71,11 @@
                       <template v-else-if="addon.state === 'ok'"> · 已最新</template>
                       <template v-else-if="addon.state === 'newer'"> · 版本较新</template>
                       <button
-                        v-if="addon.state === 'outdated' && addon.downloadUrl"
+                        v-if="(addon.state === 'outdated' || addon.state === 'missing') && addon.downloadUrl"
                         class="btn-link"
                         :disabled="isAddonUpdating(row.exePath, addon.id)"
                         @click="updateAddon(row, addon)"
-                      >{{ isAddonUpdating(row.exePath, addon.id) ? '更新中…' : '更新' }}</button>
+                      >{{ isAddonUpdating(row.exePath, addon.id) ? '处理中…' : (addon.state === 'missing' ? '安装' : '更新') }}</button>
                     </span>
                     <span v-if="addonChecks[row.exePath].manifestError" class="addon-note" :title="addonChecks[row.exePath].manifestError">（离线清单）</span>
                     <button class="btn-link" @click="checkAddons(row)">重新检测</button>
@@ -484,8 +484,9 @@ function isAddonUpdating(exePath, addonId) {
 
 async function updateAddon(row, addon) {
   const key = addonUpdateKey(row.exePath, addon.id)
+  const action = addon.state === 'missing' ? '安装' : '更新'
   addonUpdating.value = { ...addonUpdating.value, [key]: true }
-  addLog(`正在更新 ${addon.title} 到 ${addon.latest}…`, 'info')
+  addLog(`正在${action} ${addon.title} ${addon.latest || ''}…`, 'info')
   try {
     const result = await invoke('update_addon', { exePath: row.exePath, addonId: addon.id })
     addonChecks.value = {
@@ -497,9 +498,9 @@ async function updateAddon(row, addon) {
         manifestError: result.manifestError || null,
       },
     }
-    addLog(`${addon.title} 已更新到 ${addon.latest}`, 'success')
+    addLog(`${addon.title} 已${action} ${addon.latest || ''}`, 'success')
   } catch (error) {
-    addLog(`${addon.title} 更新失败: ${error}`, 'error')
+    addLog(`${addon.title} ${action}失败: ${error}`, 'error')
   } finally {
     const next = { ...addonUpdating.value }
     delete next[key]
