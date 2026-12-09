@@ -63,6 +63,12 @@
                       <template v-else-if="addon.state === 'missing'"> 未安装</template>
                       <template v-else-if="addon.state === 'ok'"> · 已最新</template>
                       <template v-else-if="addon.state === 'newer'"> · 版本较新</template>
+                      <button
+                        v-if="addon.state === 'outdated' && addon.downloadUrl"
+                        class="btn-link"
+                        :disabled="isAddonUpdating(row.exePath, addon.id)"
+                        @click="updateAddon(row, addon)"
+                      >{{ isAddonUpdating(row.exePath, addon.id) ? '更新中…' : '更新' }}</button>
                     </span>
                     <span v-if="addonChecks[row.exePath].manifestError" class="addon-note" :title="addonChecks[row.exePath].manifestError">（离线清单）</span>
                     <button class="btn-link" @click="checkAddons(row)">重新检测</button>
@@ -323,6 +329,8 @@ const gameVersions = ref(VERSION_FALLBACK)
 const rows = ref([])
 // 插件检测结果：exePath -> { loading, dirExists, addons, manifestError }
 const addonChecks = ref({})
+// 正在更新的插件：`exePath|addonId` -> true
+const addonUpdating = ref({})
 
 function versionOf(key) {
   if (!key) return null
@@ -380,6 +388,39 @@ async function checkAddons(row) {
       ...addonChecks.value,
       [exePath]: { loading: false, dirExists: false, addons: [], manifestError: String(error) },
     }
+  }
+}
+
+function addonUpdateKey(exePath, addonId) {
+  return `${exePath}|${addonId}`
+}
+
+function isAddonUpdating(exePath, addonId) {
+  return !!addonUpdating.value[addonUpdateKey(exePath, addonId)]
+}
+
+async function updateAddon(row, addon) {
+  const key = addonUpdateKey(row.exePath, addon.id)
+  addonUpdating.value = { ...addonUpdating.value, [key]: true }
+  addLog(`正在更新 ${addon.title} 到 ${addon.latest}…`, 'info')
+  try {
+    const result = await invoke('update_addon', { exePath: row.exePath, addonId: addon.id })
+    addonChecks.value = {
+      ...addonChecks.value,
+      [row.exePath]: {
+        loading: false,
+        dirExists: result.dirExists,
+        addons: result.addons || [],
+        manifestError: result.manifestError || null,
+      },
+    }
+    addLog(`${addon.title} 已更新到 ${addon.latest}`, 'success')
+  } catch (error) {
+    addLog(`${addon.title} 更新失败: ${error}`, 'error')
+  } finally {
+    const next = { ...addonUpdating.value }
+    delete next[key]
+    addonUpdating.value = next
   }
 }
 
@@ -1029,10 +1070,12 @@ function clearLogs() {
   cursor: pointer;
   text-decoration: underline;
 }
+.btn-link:disabled { color: #999; cursor: default; text-decoration: none; }
 .app[data-theme='dark'] .addon-loading, .app[data-theme='dark'] .addon-note { color: #8d949c; }
 .app[data-theme='dark'] .addon-chip.ok { color: #7ee2a0; background: rgba(30, 160, 80, .16); border-color: rgba(30, 160, 80, .35); }
 .app[data-theme='dark'] .addon-chip.outdated { color: #ffc078; background: rgba(220, 140, 20, .18); border-color: rgba(220, 140, 20, .38); }
 .app[data-theme='dark'] .addon-chip.missing { color: #ff9d97; background: rgba(200, 60, 50, .18); border-color: rgba(200, 60, 50, .38); }
 .app[data-theme='dark'] .addon-chip.newer, .app[data-theme='dark'] .addon-chip.installed { color: #b9c0c8; background: rgba(255, 255, 255, .06); border-color: rgba(255, 255, 255, .12); }
 .app[data-theme='dark'] .btn-link { color: #4c9aff; }
+.app[data-theme='dark'] .btn-link:disabled { color: #6b727a; }
 </style>

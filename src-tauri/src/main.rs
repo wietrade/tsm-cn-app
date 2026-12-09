@@ -150,6 +150,14 @@ async fn check_addons(exe_path: String) -> Result<addons::AddonCheck, String> {
     Ok(addons::check(config::BUILTIN_SERVER_URL, &exe_path).await)
 }
 
+#[tauri::command]
+async fn update_addon(exe_path: String, addon_id: String) -> Result<addons::AddonCheck, String> {
+    if exe_path.trim().is_empty() {
+        return Err("请先选择游戏目录".to_string());
+    }
+    addons::install_and_recheck(config::BUILTIN_SERVER_URL, &exe_path, &addon_id).await
+}
+
 fn show_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
@@ -226,6 +234,7 @@ fn main() {
             list_versions,
             detect_version,
             check_addons,
+            update_addon,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

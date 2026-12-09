@@ -23,6 +23,7 @@ pub struct AddonStatus {
     pub version: Option<String>,
     pub latest: Option<String>,
     pub download_url: Option<String>,
+    pub sha256: Option<String>,
     /// missing | outdated | ok | newer | installed
     pub state: String,
 }
@@ -38,6 +39,8 @@ pub struct ManifestAddon {
     pub latest: Option<String>,
     #[serde(default, rename = "downloadUrl")]
     pub download_url: Option<String>,
+    #[serde(default)]
+    pub sha256: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -230,6 +233,7 @@ pub fn evaluate(addons_dir: Option<&Path>, manifest: &[ManifestAddon]) -> Vec<Ad
                 version,
                 latest,
                 download_url: item.download_url.clone(),
+                sha256: item.sha256.clone(),
                 state,
             }
         })
@@ -245,8 +249,107 @@ fn fallback_list() -> Vec<ManifestAddon> {
             required: Some(*required),
             latest: None,
             download_url: None,
+            sha256: None,
         })
         .collect()
+}
+
+async fn download(url: &str) -> Result<Vec<u8>, String> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(60))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let response = client.get(url).send().await.map_err(|e| e.to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("下载失败: HTTP {}", response.status().as_u16()));
+    }
+    let bytes = response.bytes().await.map_err(|e| e.to_string())?;
+    Ok(bytes.to_vec())
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{:02x}", b))
+        .collect()
+}
+
+/// 把压缩包解到 <AddOns>/<addon_id>/，要求包内所有条目都在该目录下
+fn extract_addon(addons_dir: &Path, addon_id: &str, bytes: &[u8]) -> Result<(), String> {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes))
+        .map_err(|e| format!("压缩包损坏: {e}"))?;
+
+    let mut names: Vec<(usize, String, bool)> = Vec::new();
+    for i in 0..archive.len() {
+        let entry = archive.by_index(i).map_err(|e| e.to_string())?;
+        let name = entry.name().replace('\\', "/");
+        let is_dir = entry.is_dir();
+        if name.split('/').next() != Some(addon_id) || name.contains("..") {
+            return Err(format!("压缩包结构不对（应以 {addon_id}/ 开头）: {name}"));
+        }
+        names.push((i, name, is_dir));
+    }
+
+    let target = addons_dir.join(addon_id);
+    if target.exists() {
+        std::fs::remove_dir_all(&target)
+            .map_err(|e| format!("无法替换旧版本（游戏可能正在运行，请先关闭游戏）: {e}"))?;
+    }
+    std::fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+
+    for (index, name, is_dir) in names {
+        let out = addons_dir.join(&name);
+        if !out.starts_with(addons_dir) {
+            return Err(format!("非法路径: {name}"));
+        }
+        if is_dir {
+            std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+            continue;
+        }
+        if let Some(parent) = out.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let mut entry = archive.by_index(index).map_err(|e| e.to_string())?;
+        let mut file = std::fs::File::create(&out).map_err(|e| e.to_string())?;
+        std::io::copy(&mut entry, &mut file).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// 下载并安装最新版插件，成功后重新检测并返回最新状态
+pub async fn install_and_recheck(
+    server_url: &str,
+    exe_path: &str,
+    addon_id: &str,
+) -> Result<AddonCheck, String> {
+    let addons_dir = addons_dir(exe_path).ok_or_else(|| "游戏目录不正确".to_string())?;
+    if !addons_dir.is_dir() {
+        return Err(format!("找不到插件目录: {}", addons_dir.display()));
+    }
+
+    let manifest = fetch_manifest(server_url).await.map_err(|e| format!("获取插件清单失败: {e}"))?;
+    let entry = manifest
+        .iter()
+        .find(|a| a.id == addon_id)
+        .ok_or_else(|| format!("服务器清单里没有 {addon_id}"))?;
+    let url = entry
+        .download_url
+        .clone()
+        .ok_or_else(|| format!("{addon_id} 没有提供下载地址"))?;
+
+    let bytes = download(&url).await?;
+    if let Some(expected) = entry.sha256.as_deref() {
+        let actual = sha256_hex(&bytes);
+        if !actual.eq_ignore_ascii_case(expected) {
+            return Err(format!("校验失败：期望 {expected}，实际 {actual}"));
+        }
+    }
+    extract_addon(&addons_dir, addon_id, &bytes)?;
+    Ok(check(server_url, exe_path).await)
 }
 
 #[cfg(test)]
@@ -285,8 +388,7 @@ mod tests {
     }
 
     #[test]
-    fn evaluates_real_addon_folders() {
-        let root = std::env::temp_dir().join(format!("tsm-addons-test-{}", std::process::id()));
+    fn evaluates_real_addon_folders() {        let root = std::env::temp_dir().join(format!("tsm-addons-test-{}", std::process::id()));
         let addons = root.join("_retail_").join("Interface").join("AddOns");
         let scan = addons.join("TSM_CNScan");
         std::fs::create_dir_all(&scan).unwrap();
@@ -300,9 +402,9 @@ mod tests {
         std::fs::write(tsm.join("TradeSkillMaster.toc"), "## Version: v4.15.12\n").unwrap();
 
         let manifest = vec![
-            ManifestAddon { id: "TSM_CNScan".into(), title: None, required: Some(true), latest: Some("2.0.0".into()), download_url: None },
-            ManifestAddon { id: "TradeSkillMaster".into(), title: None, required: Some(true), latest: Some("4.15.12".into()), download_url: None },
-            ManifestAddon { id: "TradeSkillMaster_AppHelper".into(), title: Some("TSM App Helper".into()), required: Some(true), latest: None, download_url: None },
+            ManifestAddon { id: "TSM_CNScan".into(), title: None, required: Some(true), latest: Some("2.0.0".into()), download_url: None, sha256: None },
+            ManifestAddon { id: "TradeSkillMaster".into(), title: None, required: Some(true), latest: Some("4.15.12".into()), download_url: None, sha256: None },
+            ManifestAddon { id: "TradeSkillMaster_AppHelper".into(), title: Some("TSM App Helper".into()), required: Some(true), latest: None, download_url: None, sha256: None },
         ];
         let result = evaluate(Some(&addons), &manifest);
         assert_eq!(result[0].state, "outdated");
@@ -310,6 +412,62 @@ mod tests {
         assert_eq!(result[1].state, "ok");
         assert_eq!(result[2].state, "missing");
         assert_eq!(result[2].title, "TSM App Helper");
+
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    fn build_zip(entries: &[(&str, &str)]) -> Vec<u8> {
+        use std::io::Write;
+        let mut buf = std::io::Cursor::new(Vec::new());
+        {
+            let mut writer = zip::ZipWriter::new(&mut buf);
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored);
+            for (name, content) in entries {
+                writer.start_file(*name, options).unwrap();
+                writer.write_all(content.as_bytes()).unwrap();
+            }
+            writer.finish().unwrap();
+        }
+        buf.into_inner()
+    }
+
+    #[test]
+    fn installs_zip_over_addon_folder() {
+        let root = std::env::temp_dir().join(format!("tsm-addons-zip-{}", std::process::id()));
+        let addons = root.join("_retail_").join("Interface").join("AddOns");
+        let old = addons.join("TSM_CNScan");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("obsolete.lua"), "-- 旧文件应被清掉").unwrap();
+        std::fs::write(old.join("TSM_CNScan.toc"), "## Version: 1.0.0\n").unwrap();
+
+        let bytes = build_zip(&[
+            ("TSM_CNScan/TSM_CNScan.toc", "## Interface: 16001\n## Version: 2.0.0\n"),
+            ("TSM_CNScan/TSM_CNScan.lua", "-- lua"),
+        ]);
+        assert_eq!(sha256_hex(&bytes).len(), 64);
+        extract_addon(&addons, "TSM_CNScan", &bytes).unwrap();
+
+        assert!(!old.join("obsolete.lua").exists(), "旧文件应被清掉");
+        assert!(old.join("TSM_CNScan.lua").exists());
+        let content = std::fs::read_to_string(old.join("TSM_CNScan.toc")).unwrap();
+        let (version, _) = parse_toc(&content);
+        assert_eq!(version.as_deref(), Some("2.0.0"));
+
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn rejects_zip_outside_addon_folder() {
+        let root = std::env::temp_dir().join(format!("tsm-addons-evil-{}", std::process::id()));
+        let addons = root.join("_retail_").join("Interface").join("AddOns");
+        std::fs::create_dir_all(&addons).unwrap();
+
+        let wrong_top = build_zip(&[("Other/evil.lua", "x")]);
+        assert!(extract_addon(&addons, "TSM_CNScan", &wrong_top).is_err());
+
+        let traversal = build_zip(&[("TSM_CNScan/../../evil.lua", "x")]);
+        assert!(extract_addon(&addons, "TSM_CNScan", &traversal).is_err());
 
         std::fs::remove_dir_all(&root).ok();
     }
