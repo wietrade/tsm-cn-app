@@ -171,14 +171,17 @@ fn state_of(installed: bool, version: Option<&str>, latest: Option<&str>) -> &'s
     }
 }
 
-/// 插件清单地址：优先 GitHub Pages（插件仓库），失败时回退到自建 API
+/// 插件清单地址：优先插件仓库的自定义域名，其次 GitHub Pages，最后回退自建 API
 pub const ADDON_MANIFEST_URLS: &[&str] = &[
+    "https://up2.nowhub.org/addons.json",
     "https://wietrade.github.io/tsm-cn-addon/addons.json",
     "https://api-tsmcn.nowhub.org/api/v1/addons/manifest",
 ];
 
 fn source_of(url: &str) -> &'static str {
-    if url.contains("github.io") {
+    if url.contains("nowhub.org") {
+        "pages-domain"
+    } else if url.contains("github.io") {
         "github"
     } else {
         "api"
