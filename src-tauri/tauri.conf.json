@@ -13,8 +13,10 @@
     "windows": [
       {
         "title": "TSM CN App",
-        "width": 1000,
-        "height": 900,
+        "width": 600,
+        "height": 380,
+        "minWidth": 540,
+        "minHeight": 320,
         "resizable": true,
         "fullscreen": false,
         "center": true
