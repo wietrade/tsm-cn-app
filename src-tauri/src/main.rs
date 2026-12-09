@@ -6,12 +6,15 @@
 mod config;
 mod sync;
 mod scheduler;
+mod versions;
 
 use config::AppConfig;
 use scheduler::SyncScheduler;
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
-use tauri::State;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{Manager, State, WindowEvent};
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 struct AccountInfo {
@@ -56,7 +59,11 @@ async fn detect_accounts(wow_dir: String) -> Result<Vec<AccountInfo>, String> {
 }
 
 #[tauri::command]
-async fn start_sync(config: AppConfig, state: State<'_, Mutex<AppState>>) -> Result<SyncResult, String> {
+async fn start_sync(mut config: AppConfig, state: State<'_, Mutex<AppState>>) -> Result<SyncResult, String> {
+    config.apply_builtin_credentials();
+    if config.api_key.is_empty() {
+        return Err("程序内置 API 密钥缺失：编译时需要设置环境变量 TSM_CN_API_KEY".to_string());
+    }
     {
         let mut app_state = state.lock().unwrap();
         if app_state.syncing {
@@ -75,7 +82,11 @@ async fn start_sync(config: AppConfig, state: State<'_, Mutex<AppState>>) -> Res
 }
 
 #[tauri::command]
-async fn start_auto_sync(config: AppConfig, state: State<'_, Mutex<AppState>>, app: tauri::AppHandle) -> Result<(), String> {
+async fn start_auto_sync(mut config: AppConfig, state: State<'_, Mutex<AppState>>, app: tauri::AppHandle) -> Result<(), String> {
+    config.apply_builtin_credentials();
+    if config.api_key.is_empty() {
+        return Err("程序内置 API 密钥缺失：编译时需要设置环境变量 TSM_CN_API_KEY".to_string());
+    }
     let mut app_state = state.lock().unwrap();
     app_state.config = Some(config.clone());
 
@@ -106,16 +117,89 @@ async fn get_scheduler_status(state: State<'_, Mutex<AppState>>) -> Result<Sched
     })
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 struct SchedulerStatus {
     is_running: bool,
     last_sync_time: Option<String>,
     next_sync_time: Option<String>,
 }
 
+#[derive(Debug, Serialize, Deserialize, Clone)]
+struct DetectedVersion {
+    key: String,
+    dir: String,
+}
+
+#[tauri::command]
+fn list_versions() -> Vec<versions::GameVersion> {
+    versions::list()
+}
+
+#[tauri::command]
+fn detect_version(exe_path: String) -> Result<DetectedVersion, String> {
+    let (key, dir) = versions::detect_from_exe(&exe_path)?;
+    Ok(DetectedVersion { key, dir })
+}
+
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let show_item = MenuItem::with_id(app, "show", "显示主窗口", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
+
+            let icon = app
+                .default_window_icon()
+                .cloned()
+                .ok_or_else(|| "缺少窗口图标，无法创建托盘图标")?;
+
+            TrayIconBuilder::with_id("main-tray")
+                .icon(icon)
+                .tooltip("TSM CN App")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id().as_ref() {
+                    "show" => show_main_window(app),
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        show_main_window(tray.app_handle());
+                    }
+                })
+                .build(app)?;
+
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                // 配置里选了“最小化到托盘”就只隐藏窗口，否则按默认关闭（退出）
+                let hide_to_tray = AppConfig::load()
+                    .ok()
+                    .flatten()
+                    .map(|config| config.close_action == "tray")
+                    .unwrap_or(false);
+                if hide_to_tray {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .manage(Mutex::new(AppState {
             config: None,
             syncing: false,
@@ -130,6 +214,8 @@ fn main() {
             start_auto_sync,
             stop_auto_sync,
             get_scheduler_status,
+            list_versions,
+            detect_version,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

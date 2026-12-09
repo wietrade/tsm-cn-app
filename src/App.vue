@@ -1,13 +1,5 @@
 <template>
-  <div class="app">
-    <!-- 顶部导航栏 -->
-    <header class="header">
-      <div class="header-content">
-        <h1>TSM CN App</h1>
-        <span class="version">v1.0.0</span>
-      </div>
-    </header>
-
+  <div class="app" :data-theme="isDark ? 'dark' : 'light'">
     <!-- 主容器 -->
     <main class="main">
       <!-- 侧边栏 -->
@@ -32,40 +24,33 @@
           <h2>配置</h2>
 
           <div class="form-group">
-            <label>游戏目录</label>
-            <div class="input-group">
-              <input
-                v-model="config.wow_dir"
-                type="text"
-                placeholder="选择游戏目录"
-                readonly
-              />
-              <button @click="browseDirectory" class="btn-primary">浏览</button>
+            <label>添加游戏目录</label>
+            <div class="version-list">
+              <div
+                v-for="(row, index) in rows"
+                :key="index"
+                :class="['version-row', { active: row.key && isActiveKey(row.key) }]"
+              >
+                <img
+                  v-if="versionOf(row.key)"
+                  class="version-icon"
+                  :src="versionOf(row.key).icon"
+                  alt=""
+                  @error="$event.target.style.visibility = 'hidden'"
+                />
+                <div class="version-meta">
+                  <span class="version-name">{{ versionOf(row.key) ? versionOf(row.key).name : '未选择' }}</span>
+                  <span v-if="versionOf(row.key)" class="version-sub">{{ versionOf(row.key).subtitle }}</span>
+                </div>
+                <input
+                  readonly
+                  :value="row.exePath"
+                  placeholder="请选择 Wow.exe 或 WowClassic.exe"
+                />
+                <button @click="pickRowExe(row)" class="btn-primary">浏览</button>
+              </div>
             </div>
-            <span v-if="gameDir" class="hint">✓ 已检测</span>
-          </div>
-
-          <div class="form-group">
-            <label>服务器地址</label>
-            <input
-              v-model="config.server_url"
-              type="text"
-              placeholder="https://api.nowhub.org"
-            />
-          </div>
-
-          <div class="form-group">
-            <label>API 密钥</label>
-            <div class="input-group">
-              <input
-                v-model="config.api_key"
-                :type="showApiKey ? 'text' : 'password'"
-                placeholder="输入 API 密钥"
-              />
-              <button @click="showApiKey = !showApiKey" class="btn-icon">
-                {{ showApiKey ? '隐藏' : '显示' }}
-              </button>
-            </div>
+            <button class="add-row" @click="addRow">＋ 添加游戏目录</button>
           </div>
 
           <button @click="saveConfig" class="btn-primary btn-large">保存配置</button>
@@ -226,12 +211,46 @@
             <button @click="clearLogs" class="btn-secondary">清空日志</button>
           </div>
         </div>
+
+        <!-- 设置页面 -->
+        <div v-if="activeTab === 'settings'" class="page">
+          <h2>设置</h2>
+
+          <div class="form-group">
+            <label>外观</label>
+            <div class="segmented">
+              <button
+                v-for="opt in themeOptions"
+                :key="opt.value"
+                :class="['seg-btn', { active: (config.theme || 'system') === opt.value }]"
+                @click="setTheme(opt.value)"
+              >
+                {{ opt.label }}
+              </button>
+            </div>
+            <span class="hint">「跟随系统」随 Windows 深色/浅色模式自动切换</span>
+          </div>
+
+          <div class="form-group">
+            <label>关闭窗口时</label>
+            <select class="select" :value="config.close_action || 'exit'" @change="setCloseAction($event.target.value)">
+              <option value="exit">退出程序</option>
+              <option value="tray">最小化到系统托盘</option>
+            </select>
+            <span class="hint">选「最小化到系统托盘」时，点 ✕ 只隐藏窗口；左键托盘图标或菜单可重新打开，菜单里也能退出</span>
+          </div>
+
+          <div class="settings-meta">
+            <button @click="saveConfig" class="btn-secondary">保存设置</button>
+          </div>
+        </div>
       </section>
     </main>
 
     <!-- 状态栏 -->
     <footer class="footer">
       <span class="status">{{ statusMessage }}</span>
+      <span class="version">v1.0.0</span>
     </footer>
   </div>
 </template>
@@ -241,14 +260,109 @@ import { ref, onMounted } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 
-const activeTab = ref('config')
-const config = ref({
+const DEFAULTS = {
   wow_dir: '',
-  server_url: 'https://api.nowhub.org',
+  server_url: 'https://api-tsmcn.nowhub.org',
   api_key: '',
   auto_sync: true,
   interval: 15,
-})
+  theme: 'system',        // system | light | dark
+  close_action: 'exit',   // exit | tray
+  game_paths: {},         // 版本 key -> 该版本 Wow.exe / WowClassic.exe 完整路径
+}
+
+const activeTab = ref('config')
+const config = ref({ ...DEFAULTS })
+
+const themeOptions = [
+  { value: 'system', label: '跟随系统' },
+  { value: 'light', label: '浅色' },
+  { value: 'dark', label: '深色' },
+]
+
+const isDark = ref(false)
+const systemDark = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null
+
+function applyTheme() {
+  const mode = config.value.theme || 'system'
+  isDark.value = mode === 'dark' || (mode === 'system' && !!systemDark && systemDark.matches)
+}
+
+// 与 Rust 侧 versions.rs 保持一致；后端可用 list_versions 覆盖
+const VERSION_FALLBACK = [
+  { key: 'retail', name: '至暗之夜', subtitle: '正式服 - 至暗之夜', folder: '_retail_', exe: 'Wow.exe', icon: 'https://cdn.modus.cool/modus/wow/assets/flavors/midnight.svg' },
+  { key: 'classic_era', name: '经典旧世', subtitle: '怀旧服 - 经典旧世', folder: '_classic_era_', exe: 'WowClassic.exe', icon: 'https://cdn.modus.cool/modus/wow/assets/flavors/vanilla.svg' },
+  { key: 'classic', name: '熊猫人之谜', subtitle: '怀旧服 - 熊猫人之谜', folder: '_classic_', exe: 'WowClassic.exe', icon: 'https://cdn.modus.cool/modus/wow/assets/flavors/mop.svg' },
+  { key: 'classic_titan', name: '泰坦重铸', subtitle: '时光服 - 泰坦重铸', folder: '_classic_titan_', exe: 'WowClassic.exe', icon: 'https://cdn.modus.cool/modus/wow/assets/flavors/titan.svg' },
+  { key: 'anniversary', name: '燃烧的远征', subtitle: '周年服 - 燃烧的远征', folder: '_anniversary_', exe: 'WowClassic.exe', icon: 'https://cdn.modus.cool/modus/wow/assets/flavors/tbc.svg' },
+  { key: 'forever', name: '魔兽世界无限服', subtitle: '无限服 - 全新冒险', folder: '_forever_', exe: 'Wow.exe', icon: 'https://cdn.modus.cool/modus/wow/assets/flavors/forever.svg' },
+]
+
+const gameVersions = ref(VERSION_FALLBACK)
+// 每一行 = 一个游戏目录；key 为 null 表示还没选择
+const rows = ref([])
+
+function versionOf(key) {
+  if (!key) return null
+  return gameVersions.value.find((item) => item.key === key) || null
+}
+
+function dirOf(path) {
+  const idx = Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/'))
+  return idx > 0 ? path.slice(0, idx) : ''
+}
+
+function isActiveKey(key) {
+  const exePath = config.value.game_paths && config.value.game_paths[key]
+  return !!exePath && !!config.value.wow_dir && config.value.wow_dir === dirOf(exePath)
+}
+
+function ensureEmptyRow() {
+  if (!rows.value.some((row) => !row.key)) {
+    rows.value.push({ key: null, exePath: '' })
+  }
+}
+
+function syncRowsFromConfig() {
+  const paths = config.value.game_paths || {}
+  const filled = Object.entries(paths).map(([key, exePath]) => ({ key, exePath }))
+  filled.sort((a, b) => {
+    const order = gameVersions.value.map((item) => item.key)
+    return order.indexOf(a.key) - order.indexOf(b.key)
+  })
+  rows.value = filled
+  ensureEmptyRow()
+}
+
+function addRow() {
+  rows.value.push({ key: null, exePath: '' })
+}
+
+async function pickRowExe(row) {
+  try {
+    const selected = await open({
+      multiple: false,
+      directory: false,
+      title: '选择 Wow.exe 或 WowClassic.exe',
+      filters: [{ name: '游戏可执行文件', extensions: ['exe'] }],
+    })
+    if (!selected) return
+
+    const info = await invoke('detect_version', { exePath: selected })
+    const detected = versionOf(info.key)
+
+    row.key = info.key
+    row.exePath = selected
+    config.value.game_paths = { ...(config.value.game_paths || {}), [info.key]: selected }
+    if (!config.value.wow_dir) config.value.wow_dir = info.dir
+    await saveConfig()
+
+    addLog(`已添加 ${detected ? detected.name : info.key}: ${info.dir}`, 'success')
+    await detectAccounts()
+  } catch (error) {
+    addLog(`选择失败: ${error}`, 'error')
+  }
+}
 
 const gameDir = ref(null)
 const accounts = ref([])
@@ -269,18 +383,44 @@ const navItems = [
   { id: 'account', label: '账号', icon: '👤' },
   { id: 'sync', label: '同步', icon: '🔄' },
   { id: 'logs', label: '日志', icon: '📋' },
+  { id: 'settings', label: '设置', icon: '🎨' },
 ]
 
 onMounted(async () => {
+  applyTheme()
+  if (systemDark && systemDark.addEventListener) {
+    systemDark.addEventListener('change', () => {
+      if ((config.value.theme || 'system') === 'system') applyTheme()
+    })
+  }
+  try {
+    const versions = await invoke('list_versions')
+    if (Array.isArray(versions) && versions.length > 0) gameVersions.value = versions
+  } catch (error) {
+    // 浏览器预览等无 Tauri 环境时使用内置列表
+  }
   await loadConfig()
+  syncRowsFromConfig()
   await detectGameDir()
 })
+
+async function setTheme(value) {
+  config.value.theme = value
+  applyTheme()
+  await saveConfig()
+}
+
+async function setCloseAction(value) {
+  config.value.close_action = value
+  await saveConfig()
+}
 
 async function loadConfig() {
   try {
     const savedConfig = await invoke('load_config')
     if (savedConfig) {
-      config.value = savedConfig
+      config.value = { ...DEFAULTS, ...savedConfig }
+      applyTheme()
       addLog('配置已加载', 'info')
     }
   } catch (error) {
@@ -656,4 +796,156 @@ function clearLogs() {
   .nav { flex-direction: row; overflow-x: auto; }
   .content { padding: 8px 10px; }
 }
+
+/* ---- 新增：设置页控件（下拉框 / 分段选择） ---- */
+.select {
+  width: 100%;
+  padding: 4px 8px;
+  border: 1px solid #d9d9d9;
+  border-radius: 3px;
+  background: #fff;
+  color: #333;
+  font-size: 12.5px;
+}
+.select:focus {
+  outline: none;
+  border-color: #1976d2;
+  box-shadow: 0 0 0 2px rgba(25, 118, 210, .12);
+}
+
+.segmented {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid #d9d9d9;
+  border-radius: 3px;
+  background: #f2f2f2;
+}
+.seg-btn {
+  padding: 4px 14px;
+  border: none;
+  background: transparent;
+  color: #666;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background .15s, color .15s;
+}
+.seg-btn + .seg-btn { border-left: 1px solid #d9d9d9; }
+.seg-btn:hover { color: #333; }
+.seg-btn.active { background: #1976d2; color: #fff; }
+
+.settings-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: auto;
+  padding-top: 8px;
+  font-size: 11px;
+  color: #999;
+}
+
+/* ---- 新增：深色主题（只覆盖颜色，不改动上面的既有规则） ---- */
+.app[data-theme='dark'] {
+  color-scheme: dark;
+  background: #16181c;
+  color: #e6e8ea;
+}
+.app[data-theme='dark'] .header { background: #101216; color: #e6e8ea; }
+.app[data-theme='dark'] .sidebar { background: #1e2126; border-right-color: #33383f; }
+.app[data-theme='dark'] .nav-item { color: #9aa3ad; }
+.app[data-theme='dark'] .nav-item:hover { background: #262a30; color: #e6e8ea; }
+.app[data-theme='dark'] .nav-item.active { background: rgba(76, 154, 255, .16); color: #4c9aff; border-left-color: #4c9aff; }
+
+.app[data-theme='dark'] .page h2 { color: #e6e8ea; }
+.app[data-theme='dark'] .form-group label { color: #9aa3ad; }
+.app[data-theme='dark'] .form-group input,
+.app[data-theme='dark'] .interval-setting input,
+.app[data-theme='dark'] .select {
+  background: #14161a;
+  border-color: #33383f;
+  color: #e6e8ea;
+}
+
+.app[data-theme='dark'] .btn-primary { background: #4c9aff; color: #0c0e11; }
+.app[data-theme='dark'] .btn-primary:hover:not(:disabled) { background: #6fb0ff; }
+.app[data-theme='dark'] .btn-primary:disabled { background: #33383f; color: #9aa3ad; }
+.app[data-theme='dark'] .btn-secondary { background: #2c3138; color: #d5d9de; }
+.app[data-theme='dark'] .btn-secondary:hover { background: #363c44; }
+.app[data-theme='dark'] .btn-icon { background: #2c3138; border-color: #33383f; color: #d5d9de; }
+
+.app[data-theme='dark'] .hint { color: #9aa3ad; }
+.app[data-theme='dark'] .account-card { background: #1e2126; border-color: #33383f; }
+.app[data-theme='dark'] .account-card.selected { background: rgba(76, 154, 255, .16); border-color: #4c9aff; }
+.app[data-theme='dark'] .account-details p { color: #9aa3ad; }
+.app[data-theme='dark'] .empty-state { color: #9aa3ad; }
+
+.app[data-theme='dark'] .sync-status { background: #262a30; border-left-color: #4c9aff; }
+.app[data-theme='dark'] .status-item .label { color: #e6e8ea; }
+.app[data-theme='dark'] .status-item .value { color: #9aa3ad; }
+.app[data-theme='dark'] .status-item .value.running { color: #6ecf7d; }
+.app[data-theme='dark'] .sync-result { background: #262a30; }
+.app[data-theme='dark'] .result-item .label { color: #9aa3ad; }
+.app[data-theme='dark'] .result-item .value { color: #e6e8ea; }
+.app[data-theme='dark'] .result-item .value.error { color: #f48771; }
+.app[data-theme='dark'] .progress-bar { background: #33383f; }
+.app[data-theme='dark'] .progress-text { color: #9aa3ad; }
+
+.app[data-theme='dark'] .log-container { background: #0e1013; color: #cfd4da; }
+.app[data-theme='dark'] .log-entry.success .message { color: #4ec9b0; }
+.app[data-theme='dark'] .log-entry.warn .message { color: #dcdcaa; }
+.app[data-theme='dark'] .log-entry.error .message { color: #f48771; }
+
+.app[data-theme='dark'] .footer { background: #1e2126; border-top-color: #33383f; color: #9aa3ad; }
+
+.app[data-theme='dark'] .segmented { background: #262a30; border-color: #33383f; }
+.app[data-theme='dark'] .seg-btn { color: #9aa3ad; }
+.app[data-theme='dark'] .seg-btn + .seg-btn { border-left-color: #33383f; }
+.app[data-theme='dark'] .seg-btn:hover { color: #e6e8ea; }
+.app[data-theme='dark'] .seg-btn.active { background: #4c9aff; color: #0c0e11; }
+.app[data-theme='dark'] .settings-meta { color: #9aa3ad; }
+
+/* ---- 新增：游戏版本目录列表 ---- */
+.version-list { display: flex; flex-direction: column; gap: 3px; }
+.version-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+}
+.version-icon { width: 20px; height: 20px; flex-shrink: 0; object-fit: contain; }
+.version-row.active { border-color: #1976d2; background: #e3f2fd; }
+.version-meta { display: flex; flex-direction: column; width: 128px; flex-shrink: 0; line-height: 1.2; }
+.version-name { font-size: 12.5px; font-weight: 500; color: #333; }
+.version-sub { font-size: 10.5px; color: #999; }
+.version-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid #d9d9d9;
+  border-radius: 3px;
+  background: #fff;
+  color: #333;
+  font-size: 11.5px;
+}
+
+
+.add-row {
+  margin-top: 5px;
+  padding: 3px 10px;
+  border: 1px dashed #c9ced6;
+  border-radius: 3px;
+  background: transparent;
+  color: #666;
+  font-size: 12px;
+  cursor: pointer;
+}
+.add-row:hover { border-color: #1976d2; color: #1976d2; }
+
+.app[data-theme='dark'] .version-row.active { border-color: #4c9aff; background: rgba(76, 154, 255, .16); }
+.app[data-theme='dark'] .version-name { color: #e6e8ea; }
+.app[data-theme='dark'] .version-sub { color: #9aa3ad; }
+.app[data-theme='dark'] .version-row input { background: #14161a; border-color: #33383f; color: #e6e8ea; }
+.app[data-theme='dark'] .add-row { border-color: #4a5058; color: #9aa3ad; }
+.app[data-theme='dark'] .add-row:hover { border-color: #4c9aff; color: #4c9aff; }
 </style>
