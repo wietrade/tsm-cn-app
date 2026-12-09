@@ -41,6 +41,7 @@ I:\tsm-cn-server/                    # 本地总目录
 │   ├── test/                        # 6 个测试套件（npm test）
 │   ├── data/                        # 运行时数据：tsm-cn.db、addons.json、addons/*.zip、app-update.json
 │   ├── .env.example
+│   ├── tools/appdata-verify/        # 用 TSM 源码原文验证 AppData.lua（fengari）
 │   ├── SERVER_DEPLOYMENT_TESTING.md
 │   └── APPDATA_FORMAT.md        # AppData.lua 格式与 TSM 读取方式（含踩坑）
 │   │
