@@ -220,7 +220,15 @@ $env:TSM_CN_API_KEY="<api-key>"
 npx tauri build
 # 产物：src-tauri/target/release/tsm-cn-app.exe
 #       src-tauri/target/release/bundle/msi/TSM CN App_<版本>_x64_en-US.msi
+
+# 复制到项目内分发目录（不要放到项目外/其他盘）
+New-Item -ItemType Directory -Force -Path release | Out-Null
+Copy-Item src-tauri/target/release/tsm-cn-app.exe release\ -Force
+Copy-Item "src-tauri/target/release/bundle/msi/TSM CN App_<版本>_x64_en-US.msi" release\ -Force
 ```
+
+> **约定**：可分发文件统一放 `app/release/`（已加入 .gitignore，不进仓库）；
+> `src-tauri/target/` 是中间产物，每次构建会累积旧的 MSI，可随时清理。
 
 ### 3. 提交 + 打标签（会触发 CI 三平台构建）
 

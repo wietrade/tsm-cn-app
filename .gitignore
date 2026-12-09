@@ -8,3 +8,6 @@ config.local.js
 .DS_Store
 
 src-tauri/gen/schemas/
+
+# 打包产物（本地分发用）
+release/

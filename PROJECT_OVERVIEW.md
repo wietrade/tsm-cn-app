@@ -97,7 +97,7 @@ npm start              # 需 .env：PORT / HOST / API_KEYS
 ### 发布新版本
 | 要发什么 | 怎么做 |
 |---|---|
-| 应用 | 改版本号（`package.json` / `src-tauri/Cargo.toml` / `src-tauri/tauri.conf.json`）→ 提交 → `git tag vX.Y.Z` + push → CI 出三平台包 → 建 Release → 改 `app/docs/update.json` 的 `latest` |
+| 应用 | 改版本号（`package.json` / `src-tauri/Cargo.toml` / `src-tauri/tauri.conf.json`）→ `npx tauri build` → 产物放 `app/release/` → 提交 → `git tag vX.Y.Z` + push → CI 出三平台包 → 建 Release → 改 `app/docs/update.json` 的 `latest` |
 | 插件 | 打包 `TSM_CNScan-X.Y.Z.zip`（顶层目录必须是 `TSM_CNScan/`）→ 放进 `addon/docs/addons/` → 改 `addon/docs/addons.json` 的 `latest` / `files` |
 
 两个 JSON 都由 GitHub Pages 托管（自定义域名 `www3` / `www1`），改完几十秒生效，**无需重启任何服务**。
