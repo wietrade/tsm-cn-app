@@ -1,5 +1,7 @@
 # Tauri 版 TSM CN App — 项目说明
 
+> 整个项目（应用 + 插件 + 后端）的总览见 [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md)，目录结构见 [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md)。
+
 ## 简介
 
 跨平台桌面客户端：扫描游戏内的拍卖行数据 → 上传服务器 → 拉回聚合好的 `AppData.lua`。
