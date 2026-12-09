@@ -1,0 +1,98 @@
+name: 构建 TSM CN App 可执行文件
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v3
+
+      - name: 设置 Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+
+      - name: 安装 PyInstaller
+        run: pip install pyinstaller
+
+      - name: 构建 Windows EXE
+        run: |
+          cd tools
+          python build_exe.py
+
+      - name: 上传 Windows 构件
+        uses: actions/upload-artifact@v3
+        with:
+          name: TSM_CN_App-Windows
+          path: tools/dist/TSM_CN_App.exe
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v3
+
+      - name: 设置 Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+
+      - name: 安装 PyInstaller
+        run: pip install pyinstaller
+
+      - name: 构建 macOS App
+        run: |
+          cd tools
+          python build_app.py
+
+      - name: 创建 DMG 文件
+        run: |
+          cd tools/dist
+          hdiutil create -volname TSM_CN_App -srcfolder TSM_CN_App.app -ov -format UDZO TSM_CN_App.dmg
+
+      - name: 上传 macOS 构件
+        uses: actions/upload-artifact@v3
+        with:
+          name: TSM_CN_App-macOS
+          path: tools/dist/TSM_CN_App.dmg
+
+  create-release:
+    needs: [build-windows, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+
+      - name: 下载所有构件
+        uses: actions/download-artifact@v3
+        with:
+          path: artifacts
+
+      - name: 创建发布版本
+        uses: softprops/action-gh-release@v1
+        with:
+          files: |
+            artifacts/TSM_CN_App-Windows/TSM_CN_App.exe
+            artifacts/TSM_CN_App-macOS/TSM_CN_App.dmg
+          body: |
+            # TSM CN App 发布版本
+
+            ## 下载和使用
+
+            ### Windows
+            - 下载 `TSM_CN_App.exe`
+            - 双击运行
+
+            ### macOS
+            - 下载 `TSM_CN_App.dmg`
+            - 双击打开磁盘镜像
+            - 拖 `TSM_CN_App.app` 到应用程序文件夹
+            - 从应用程序或 Spotlight 启动
+
+            ## 更新日志
+            详见项目 README 和 CHANGELOG。
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
