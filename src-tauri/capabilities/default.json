@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "TSM CN App 默认权限：核心 API + 目录选择对话框",
+  "description": "TSM CN App 默认权限：核心 API + 目录选择对话框 + 外部链接",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:default"]
+  "permissions": ["core:default", "dialog:default", "opener:default"]
 }

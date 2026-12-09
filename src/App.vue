@@ -19,6 +19,13 @@
 
       <!-- 内容区域 -->
       <section class="content">
+        <!-- 启动时检测到新版本的提示条 -->
+        <div v-if="showUpdateBanner" class="update-banner">
+          <span>发现新版本 v{{ appUpdate.latest }}（当前 v{{ appVersion }}）</span>
+          <button class="btn-link" @click="openUpdateUrl">前往下载</button>
+          <button class="btn-link" @click="updateDismissed = true">忽略</button>
+        </div>
+
         <!-- 配置页面 -->
         <div v-if="activeTab === 'config'" class="page">
           <h2>配置</h2>
@@ -266,6 +273,22 @@
             <span class="hint">选「最小化到系统托盘」时，点 ✕ 只隐藏窗口；左键托盘图标或菜单可重新打开，菜单里也能退出</span>
           </div>
 
+          <div class="form-group">
+            <label>版本与更新</label>
+            <div class="update-row">
+              <span class="settings-meta">
+                当前 v{{ appVersion || '—' }}
+                <template v-if="appUpdate && appUpdate.latest"> · 最新 v{{ appUpdate.latest }}</template>
+              </span>
+              <span v-if="appUpdate" :class="['addon-chip', updateChipState]">{{ updateChipText }}</span>
+              <button class="btn-secondary" :disabled="updateChecking" @click="checkAppUpdate(true)">
+                {{ updateChecking ? '检查中…' : '检查更新' }}
+              </button>
+              <button v-if="updateDownloadUrl" class="btn-link" @click="openUpdateUrl">打开发布页</button>
+            </div>
+            <span v-if="appUpdate && appUpdate.error" class="hint">检查失败：{{ appUpdate.error }}</span>
+          </div>
+
           <div class="settings-meta">
             <button @click="saveConfig" class="btn-secondary">保存设置</button>
           </div>
@@ -276,15 +299,16 @@
     <!-- 状态栏 -->
     <footer class="footer">
       <span class="status">{{ statusMessage }}</span>
-      <span class="version">v1.0.0</span>
+      <span class="version">v{{ appVersion || '—' }}</span>
     </footer>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, computed } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
+import { openUrl } from '@tauri-apps/plugin-opener'
 
 const DEFAULTS = {
   wow_dir: '',
@@ -307,6 +331,65 @@ const themeOptions = [
 ]
 
 const isDark = ref(false)
+const appVersion = ref('')
+const appUpdate = ref(null)
+const updateChecking = ref(false)
+const updateDismissed = ref(false)
+
+const updateDownloadUrl = computed(() => {
+  if (!appUpdate.value) return ''
+  return appUpdate.value.downloadUrl || appUpdate.value.releaseUrl || ''
+})
+
+const showUpdateBanner = computed(() => !updateDismissed.value
+  && !!appUpdate.value
+  && appUpdate.value.state === 'outdated')
+
+const updateChipState = computed(() => {
+  const state = appUpdate.value ? appUpdate.value.state : 'unknown'
+  if (state === 'outdated') return 'outdated'
+  if (state === 'ok') return 'ok'
+  return 'installed'
+})
+
+const updateChipText = computed(() => {
+  const state = appUpdate.value ? appUpdate.value.state : 'unknown'
+  if (state === 'outdated') return '有新版本'
+  if (state === 'ok') return '已是最新'
+  if (state === 'newer') return '开发版'
+  return '未检测'
+})
+
+async function checkAppUpdate(manual = false) {
+  if (updateChecking.value) return
+  updateChecking.value = true
+  try {
+    const info = await invoke('check_app_update')
+    appUpdate.value = info
+    if (manual) {
+      if (info.state === 'outdated') addLog(`发现新版本 v${info.latest}`, 'warn')
+      else if (info.state === 'ok') addLog('已是最新版本', 'success')
+      else addLog(`检查更新失败: ${info.error}`, 'error')
+    } else if (info.state === 'outdated') {
+      addLog(`发现新版本 v${info.latest}（当前 v${info.current}）`, 'warn')
+    }
+  } catch (error) {
+    if (manual) addLog(`检查更新失败: ${error}`, 'error')
+  } finally {
+    updateChecking.value = false
+  }
+}
+
+async function openUpdateUrl() {
+  const url = updateDownloadUrl.value
+  if (!url) return
+  try {
+    await openUrl(url)
+  } catch (error) {
+    addLog(`打开链接失败: ${error}`, 'error')
+  }
+}
+
 const systemDark = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null
 
 function applyTheme() {
@@ -486,10 +569,16 @@ onMounted(async () => {
   } catch (error) {
     // 浏览器预览等无 Tauri 环境时使用内置列表
   }
+  try {
+    appVersion.value = await invoke('app_version')
+  } catch (error) {
+    appVersion.value = ''
+  }
   await loadConfig()
   syncRowsFromConfig()
   await detectGameDir()
   rows.value.filter((row) => row.exePath).forEach((row) => { checkAddons(row) })
+  checkAppUpdate()
 })
 
 async function setTheme(value) {
@@ -1078,4 +1167,25 @@ function clearLogs() {
 .app[data-theme='dark'] .addon-chip.newer, .app[data-theme='dark'] .addon-chip.installed { color: #b9c0c8; background: rgba(255, 255, 255, .06); border-color: rgba(255, 255, 255, .12); }
 .app[data-theme='dark'] .btn-link { color: #4c9aff; }
 .app[data-theme='dark'] .btn-link:disabled { color: #6b727a; }
+
+/* ---- 新增：程序更新提示 ---- */
+.update-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  padding: 5px 8px;
+  border: 1px solid #f3d3a6;
+  border-radius: 3px;
+  background: #fff8ec;
+  color: #a85800;
+  font-size: 11.5px;
+}
+.update-banner .btn-link { font-size: 11.5px; }
+.update-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.app[data-theme='dark'] .update-banner {
+  background: rgba(220, 140, 20, .14);
+  border-color: rgba(220, 140, 20, .38);
+  color: #ffc078;
+}
 </style>

@@ -171,36 +171,53 @@ fn state_of(installed: bool, version: Option<&str>, latest: Option<&str>) -> &'s
     }
 }
 
-async fn fetch_manifest(server_url: &str) -> Result<Vec<ManifestAddon>, String> {
-    let url = format!("{}/api/v1/addons/manifest", server_url.trim_end_matches('/'));
+/// 插件清单地址：优先 GitHub Pages（插件仓库），失败时回退到自建 API
+pub const ADDON_MANIFEST_URLS: &[&str] = &[
+    "https://wietrade.github.io/tsm-cn-addon/addons.json",
+    "https://api-tsmcn.nowhub.org/api/v1/addons/manifest",
+];
+
+fn source_of(url: &str) -> &'static str {
+    if url.contains("github.io") {
+        "github"
+    } else {
+        "api"
+    }
+}
+
+async fn fetch_manifest() -> Result<(&'static str, Vec<ManifestAddon>), String> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(8))
         .build()
         .map_err(|e| e.to_string())?;
-    let response = client
-        .get(&url)
-        .header("Accept", "application/json")
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    if !response.status().is_success() {
-        return Err(format!("HTTP {}", response.status().as_u16()));
+    let mut last_error = String::from("没有可用的插件清单地址");
+    for url in ADDON_MANIFEST_URLS {
+        let response = match client.get(*url).header("Accept", "application/json").send().await {
+            Ok(response) => response,
+            Err(err) => {
+                last_error = format!("{url}: {err}");
+                continue;
+            }
+        };
+        if !response.status().is_success() {
+            last_error = format!("{url}: HTTP {}", response.status().as_u16());
+            continue;
+        }
+        match response.json::<ManifestResponse>().await {
+            Ok(body) if !body.addons.is_empty() => return Ok((source_of(url), body.addons)),
+            Ok(_) => last_error = format!("{url}: 清单为空"),
+            Err(err) => last_error = format!("{url}: {err}"),
+        }
     }
-    let body: ManifestResponse = response.json().await.map_err(|e| e.to_string())?;
-    Ok(body.addons)
+    Err(last_error)
 }
 
-pub async fn check(server_url: &str, exe_path: &str) -> AddonCheck {
+pub async fn check(exe_path: &str) -> AddonCheck {
     let dir = addons_dir(exe_path);
     let dir_exists = dir.as_ref().map(|d| d.is_dir()).unwrap_or(false);
 
-    let (manifest, source, error) = match fetch_manifest(server_url).await {
-        Ok(list) if !list.is_empty() => (list, "server", None),
-        Ok(_) => (
-            fallback_list(),
-            "fallback",
-            Some("服务器清单为空".to_string()),
-        ),
+    let (manifest, source, error) = match fetch_manifest().await {
+        Ok((source, list)) => (list, source, None),
         Err(err) => (fallback_list(), "fallback", Some(err)),
     };
 
@@ -322,7 +339,6 @@ fn extract_addon(addons_dir: &Path, addon_id: &str, bytes: &[u8]) -> Result<(), 
 
 /// 下载并安装最新版插件，成功后重新检测并返回最新状态
 pub async fn install_and_recheck(
-    server_url: &str,
     exe_path: &str,
     addon_id: &str,
 ) -> Result<AddonCheck, String> {
@@ -331,7 +347,7 @@ pub async fn install_and_recheck(
         return Err(format!("找不到插件目录: {}", addons_dir.display()));
     }
 
-    let manifest = fetch_manifest(server_url).await.map_err(|e| format!("获取插件清单失败: {e}"))?;
+    let (_, manifest) = fetch_manifest().await.map_err(|e| format!("获取插件清单失败: {e}"))?;
     let entry = manifest
         .iter()
         .find(|a| a.id == addon_id)
@@ -349,7 +365,7 @@ pub async fn install_and_recheck(
         }
     }
     extract_addon(&addons_dir, addon_id, &bytes)?;
-    Ok(check(server_url, exe_path).await)
+    Ok(check(exe_path).await)
 }
 
 #[cfg(test)]

@@ -8,6 +8,7 @@ mod sync;
 mod scheduler;
 mod versions;
 mod addons;
+mod update;
 
 use config::AppConfig;
 use scheduler::SyncScheduler;
@@ -147,7 +148,7 @@ async fn check_addons(exe_path: String) -> Result<addons::AddonCheck, String> {
     if exe_path.trim().is_empty() {
         return Err("请先选择游戏目录".to_string());
     }
-    Ok(addons::check(config::BUILTIN_SERVER_URL, &exe_path).await)
+    Ok(addons::check(&exe_path).await)
 }
 
 #[tauri::command]
@@ -155,7 +156,17 @@ async fn update_addon(exe_path: String, addon_id: String) -> Result<addons::Addo
     if exe_path.trim().is_empty() {
         return Err("请先选择游戏目录".to_string());
     }
-    addons::install_and_recheck(config::BUILTIN_SERVER_URL, &exe_path, &addon_id).await
+    addons::install_and_recheck(&exe_path, &addon_id).await
+}
+
+#[tauri::command]
+fn app_version() -> String {
+    update::CURRENT_VERSION.to_string()
+}
+
+#[tauri::command]
+async fn check_app_update() -> Result<update::AppUpdateInfo, String> {
+    Ok(update::check().await)
 }
 
 fn show_main_window(app: &tauri::AppHandle) {
@@ -169,6 +180,7 @@ fn show_main_window(app: &tauri::AppHandle) {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let show_item = MenuItem::with_id(app, "show", "显示主窗口", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
@@ -235,6 +247,8 @@ fn main() {
             detect_version,
             check_addons,
             update_addon,
+            check_app_update,
+            app_version,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
