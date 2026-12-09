@@ -113,6 +113,7 @@ npm start              # 需 .env：PORT / HOST / API_KEYS
 | [BUILD_GUIDE.md](BUILD_GUIDE.md) | 本仓库 | 多平台构建 + 完整发版流程 |
 | [DEVELOPMENT.md](DEVELOPMENT.md) | 本仓库 | 开发环境与模块说明 |
 | [插件 README](https://github.com/wietrade/tsm-cn-addon/blob/main/README.md) · [PLUGIN_MODIFICATION_GUIDE.md](https://github.com/wietrade/tsm-cn-addon/blob/main/PLUGIN_MODIFICATION_GUIDE.md) | addon 仓库 | 插件说明 / 修改与发版 |
+| [DATA_PIPELINE.md](https://github.com/wietrade/tsm-cn-backend/blob/main/DATA_PIPELINE.md) | backend 仓库 | **数据全流程**：扫描 → 上传 → 聚合 → 生成 AppData → TSM 读取 |
 | [SERVER_DEPLOYMENT_TESTING.md](https://github.com/wietrade/tsm-cn-backend/blob/main/SERVER_DEPLOYMENT_TESTING.md) | backend 仓库 | 服务端部署与测试 |
 | [PROJECT_OVERVIEW.EN.md](PROJECT_OVERVIEW.EN.md) | 本仓库 | English overview |
 | [CONTRIBUTING.md](CONTRIBUTING.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | 本仓库 | 贡献 / 行为准则 |

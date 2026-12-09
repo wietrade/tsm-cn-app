@@ -42,6 +42,7 @@ I:\tsm-cn-server/                    # 本地总目录
 │   ├── data/                        # 运行时数据：tsm-cn.db、addons.json、addons/*.zip、app-update.json
 │   ├── .env.example
 │   ├── tools/appdata-verify/        # 用 TSM 源码原文验证 AppData.lua（fengari）
+│   ├── DATA_PIPELINE.md         # 数据全流程（扫描 → 上传 → 聚合 → 下载 → TSM）
 │   ├── SERVER_DEPLOYMENT_TESTING.md
 │   └── APPDATA_FORMAT.md        # AppData.lua 格式与 TSM 读取方式（含踩坑）
 │   │
