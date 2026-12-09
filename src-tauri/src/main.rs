@@ -7,6 +7,7 @@ mod config;
 mod sync;
 mod scheduler;
 mod versions;
+mod addons;
 
 use config::AppConfig;
 use scheduler::SyncScheduler;
@@ -141,6 +142,14 @@ fn detect_version(exe_path: String) -> Result<DetectedVersion, String> {
     Ok(DetectedVersion { key, dir })
 }
 
+#[tauri::command]
+async fn check_addons(exe_path: String) -> Result<addons::AddonCheck, String> {
+    if exe_path.trim().is_empty() {
+        return Err("请先选择游戏目录".to_string());
+    }
+    Ok(addons::check(config::BUILTIN_SERVER_URL, &exe_path).await)
+}
+
 fn show_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
@@ -216,6 +225,7 @@ fn main() {
             get_scheduler_status,
             list_versions,
             detect_version,
+            check_addons,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

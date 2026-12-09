@@ -48,6 +48,26 @@
                   placeholder="请选择 Wow.exe 或 WowClassic.exe"
                 />
                 <button @click="pickRowExe(row)" class="btn-primary">浏览</button>
+                <div v-if="row.exePath" class="addon-status">
+                  <span v-if="addonChecks[row.exePath] && addonChecks[row.exePath].loading" class="addon-loading">检测插件中…</span>
+                  <template v-else-if="addonChecks[row.exePath]">
+                    <span v-if="!addonChecks[row.exePath].dirExists" class="addon-note">未找到 Interface\AddOns 目录</span>
+                    <span
+                      v-for="addon in addonChecks[row.exePath].addons"
+                      :key="addon.id"
+                      :class="['addon-chip', addon.state]"
+                      :title="addon.id"
+                    >{{ addon.title }}
+                      <template v-if="addon.version"> {{ addon.version }}</template>
+                      <template v-if="addon.state === 'outdated'"> → 需更新到 {{ addon.latest }}</template>
+                      <template v-else-if="addon.state === 'missing'"> 未安装</template>
+                      <template v-else-if="addon.state === 'ok'"> · 已最新</template>
+                      <template v-else-if="addon.state === 'newer'"> · 版本较新</template>
+                    </span>
+                    <span v-if="addonChecks[row.exePath].manifestError" class="addon-note" :title="addonChecks[row.exePath].manifestError">（离线清单）</span>
+                    <button class="btn-link" @click="checkAddons(row)">重新检测</button>
+                  </template>
+                </div>
               </div>
             </div>
             <button class="add-row" @click="addRow">＋ 添加游戏目录</button>
@@ -301,6 +321,8 @@ const VERSION_FALLBACK = [
 const gameVersions = ref(VERSION_FALLBACK)
 // 每一行 = 一个游戏目录；key 为 null 表示还没选择
 const rows = ref([])
+// 插件检测结果：exePath -> { loading, dirExists, addons, manifestError }
+const addonChecks = ref({})
 
 function versionOf(key) {
   if (!key) return null
@@ -338,6 +360,29 @@ function addRow() {
   rows.value.push({ key: null, exePath: '' })
 }
 
+async function checkAddons(row) {
+  const exePath = row && row.exePath
+  if (!exePath) return
+  addonChecks.value = { ...addonChecks.value, [exePath]: { loading: true, addons: [] } }
+  try {
+    const result = await invoke('check_addons', { exePath })
+    addonChecks.value = {
+      ...addonChecks.value,
+      [exePath]: {
+        loading: false,
+        dirExists: result.dirExists,
+        addons: result.addons || [],
+        manifestError: result.manifestError || null,
+      },
+    }
+  } catch (error) {
+    addonChecks.value = {
+      ...addonChecks.value,
+      [exePath]: { loading: false, dirExists: false, addons: [], manifestError: String(error) },
+    }
+  }
+}
+
 async function pickRowExe(row) {
   try {
     const selected = await open({
@@ -359,6 +404,7 @@ async function pickRowExe(row) {
 
     addLog(`已添加 ${detected ? detected.name : info.key}: ${info.dir}`, 'success')
     await detectAccounts()
+    await checkAddons(row)
   } catch (error) {
     addLog(`选择失败: ${error}`, 'error')
   }
@@ -402,6 +448,7 @@ onMounted(async () => {
   await loadConfig()
   syncRowsFromConfig()
   await detectGameDir()
+  rows.value.filter((row) => row.exePath).forEach((row) => { checkAddons(row) })
 })
 
 async function setTheme(value) {
@@ -908,6 +955,7 @@ function clearLogs() {
 .version-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   padding: 2px 4px;
   border: 1px solid transparent;
@@ -948,4 +996,43 @@ function clearLogs() {
 .app[data-theme='dark'] .version-row input { background: #14161a; border-color: #33383f; color: #e6e8ea; }
 .app[data-theme='dark'] .add-row { border-color: #4a5058; color: #9aa3ad; }
 .app[data-theme='dark'] .add-row:hover { border-color: #4c9aff; color: #4c9aff; }
+
+/* ---- 新增：插件检测状态 ---- */
+.addon-status {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-left: 26px;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.addon-loading, .addon-note { color: #999; }
+.addon-chip {
+  padding: 0 5px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+.addon-chip.ok { color: #1b7f3b; background: #e7f6ec; border-color: #c3e6ce; }
+.addon-chip.outdated { color: #a85800; background: #fff4e5; border-color: #f3d3a6; }
+.addon-chip.missing { color: #b3261e; background: #fdeceb; border-color: #f5c6c3; }
+.addon-chip.newer, .addon-chip.installed { color: #4a5560; background: #eef1f4; border-color: #d8dee4; }
+.btn-link {
+  padding: 0 2px;
+  border: none;
+  background: none;
+  color: #1976d2;
+  font-size: 10.5px;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.app[data-theme='dark'] .addon-loading, .app[data-theme='dark'] .addon-note { color: #8d949c; }
+.app[data-theme='dark'] .addon-chip.ok { color: #7ee2a0; background: rgba(30, 160, 80, .16); border-color: rgba(30, 160, 80, .35); }
+.app[data-theme='dark'] .addon-chip.outdated { color: #ffc078; background: rgba(220, 140, 20, .18); border-color: rgba(220, 140, 20, .38); }
+.app[data-theme='dark'] .addon-chip.missing { color: #ff9d97; background: rgba(200, 60, 50, .18); border-color: rgba(200, 60, 50, .38); }
+.app[data-theme='dark'] .addon-chip.newer, .app[data-theme='dark'] .addon-chip.installed { color: #b9c0c8; background: rgba(255, 255, 255, .06); border-color: rgba(255, 255, 255, .12); }
+.app[data-theme='dark'] .btn-link { color: #4c9aff; }
 </style>
