@@ -1,6 +1,6 @@
 [package]
 name = "tsm-cn-app"
-version = "1.2.4"
+version = "1.2.5"
 description = "TSM CN App - Modern Cross-Platform Auction Price Sync"
 authors = ["TSM CN Community"]
 edition = "2021"

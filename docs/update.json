@@ -1,9 +1,9 @@
 {
-  "latest": "1.2.4",
+  "latest": "1.2.5",
   "minSupported": "1.0.0",
   "publishedAt": "2026-12-09",
   "releaseUrl": "https://github.com/wietrade/tsm-cn-app/releases/latest",
-  "notes": "插件清单优先走 www1.nowhub.org；更新检查多源回退",
+  "notes": "修复同步失败：上传/下载接口改为 /api/v1（auction-scan、appdata）",
   "downloads": {
     "windows": "https://github.com/wietrade/tsm-cn-app/releases/latest",
     "macos": "https://github.com/wietrade/tsm-cn-app/releases/latest",
