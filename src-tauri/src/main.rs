@@ -213,6 +213,26 @@ fn main() {
                 })
                 .build(app)?;
 
+            // 启动后台自动同步：开箱即用，不需要用户点任何按钮
+            //   · 启动即拉取最新行情
+            //   · 每 N 分钟（默认 5）检查是否有新扫描 -> 有就上传
+            //   · 检测到游戏退出 -> 立刻上传
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let config = match AppConfig::load() {
+                    Ok(Some(config)) => config,
+                    _ => return,
+                };
+                if !config.auto_sync || config.wow_dir.trim().is_empty() {
+                    return;
+                }
+                if let Some(state) = handle.try_state::<Mutex<AppState>>() {
+                    let scheduler = state.lock().unwrap().scheduler.clone();
+                    state.lock().unwrap().config = Some(config.clone());
+                    scheduler.start(config, handle.clone());
+                }
+            });
+
             Ok(())
         })
         .on_window_event(|window, event| {

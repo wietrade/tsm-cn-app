@@ -6,6 +6,11 @@ use std::sync::{Arc, Mutex};
 use tauri::Emitter;
 use tokio::time::{interval, Duration};
 
+/// 游戏进程轮询周期（用于发现「退出游戏」）
+const GAME_POLL_SECS: u64 = 5;
+/// 数据巡检的默认周期（分钟），可用配置里的 interval 覆盖
+const DEFAULT_CHECK_MINUTES: u64 = 5;
+
 #[derive(Debug, Clone)]
 pub struct SyncScheduler {
     is_running: Arc<AtomicBool>,
@@ -35,16 +40,15 @@ impl SyncScheduler {
         let next_sync_time = Arc::clone(&self.next_sync_time);
 
         tokio::spawn(async move {
-            Self::run_scheduler(config, app_handle, is_running, last_sync_time, next_sync_time)
-                .await;
+            Self::run_watcher(config, app_handle, is_running, last_sync_time, next_sync_time).await;
         });
 
-        println!("✓ Sync scheduler started");
+        println!("✓ 后台自动同步已启动");
     }
 
     pub fn stop(&self) {
         self.is_running.store(false, Ordering::SeqCst);
-        println!("✓ Sync scheduler stopped");
+        println!("✓ 后台自动同步已停止");
     }
 
     pub fn is_running(&self) -> bool {
@@ -59,97 +63,122 @@ impl SyncScheduler {
         self.next_sync_time.lock().unwrap().clone()
     }
 
-    async fn run_scheduler(
+    async fn run_watcher(
         config: AppConfig,
         app_handle: tauri::AppHandle,
         is_running: Arc<AtomicBool>,
         last_sync_time: Arc<Mutex<Option<String>>>,
         next_sync_time: Arc<Mutex<Option<String>>>,
     ) {
-        // 立即执行一次同步
-        println!("🔄 Performing initial sync...");
-        Self::perform_single_sync(&config, &app_handle, &last_sync_time).await;
+        let check_minutes = if config.interval == 0 { DEFAULT_CHECK_MINUTES } else { config.interval as u64 };
+        let check_period = Duration::from_secs(check_minutes.max(1) * 60);
 
-        // 计算同步间隔
-        let interval_minutes = config.interval as u64;
-        let interval_duration = Duration::from_secs(interval_minutes * 60);
+        // 1) 启动就先拉一次最新行情（不需要用户操作）
+        let mut uploaded_signature = sync::last_uploaded_signature();
+        let current_signature = sync::scan_signature(&config.wow_dir);
 
-        let mut ticker = interval(interval_duration);
+        if current_signature.is_some() && current_signature != uploaded_signature {
+            Self::run_full_sync(&config, &app_handle, &last_sync_time, "启动时发现未上传的扫描数据").await;
+            uploaded_signature = current_signature;
+        } else {
+            Self::run_pull_only(&config, &app_handle).await;
+        }
+
+        let mut next_check_at = tokio::time::Instant::now() + check_period;
+        *next_sync_time.lock().unwrap() = Some(
+            (Local::now() + chrono::Duration::minutes(check_minutes as i64))
+                .format("%H:%M:%S")
+                .to_string(),
+        );
+
+        let mut ticker = interval(Duration::from_secs(GAME_POLL_SECS));
+        let mut game_was_running = sync::game_running();
 
         loop {
-            if !is_running.load(Ordering::SeqCst) {
-                break;
-            }
-
             ticker.tick().await;
-
             if !is_running.load(Ordering::SeqCst) {
                 break;
             }
 
-            // 检查是否自动同步仍然启用
-            let current_config = AppConfig::load().ok().flatten();
-            if let Some(current_config) = current_config {
-                if !current_config.auto_sync {
-                    println!("ℹ Auto sync is disabled, waiting...");
-                    continue;
+            // 用户可在设置里随时关掉自动同步
+            let current_config = match AppConfig::load() {
+                Ok(Some(config)) => config,
+                _ => config.clone(),
+            };
+            if !current_config.auto_sync {
+                continue;
+            }
+
+            // 2) 游戏刚退出 -> 立刻上传这次扫描
+            let game_now_running = sync::game_running();
+            if !game_was_running && game_now_running {
+                println!("🎮 检测到游戏启动，退出后会自动同步");
+            }
+            if game_was_running && !game_now_running {
+                println!("🎮 检测到游戏已退出，立即同步");
+                Self::run_full_sync(&current_config, &app_handle, &last_sync_time, "游戏已退出").await;
+                uploaded_signature = sync::scan_signature(&current_config.wow_dir);
+                game_was_running = game_now_running;
+                next_check_at = tokio::time::Instant::now() + check_period;
+                continue;
+            }
+            game_was_running = game_now_running;
+
+            // 3) 每隔 N 分钟巡检：有新扫描就上传，没有就只拉最新行情
+            if tokio::time::Instant::now() >= next_check_at {
+                let signature = sync::scan_signature(&current_config.wow_dir);
+                let has_new = signature.is_some() && signature != uploaded_signature;
+                if has_new {
+                    Self::run_full_sync(&current_config, &app_handle, &last_sync_time, "检测到新扫描数据").await;
+                    uploaded_signature = signature;
+                } else {
+                    Self::run_pull_only(&current_config, &app_handle).await;
                 }
 
-                // 计算下次同步时间
-                let now = Local::now();
-                let next_time = now + chrono::Duration::seconds((interval_minutes * 60) as i64);
+                next_check_at = tokio::time::Instant::now() + check_period;
+                let next_time = Local::now() + chrono::Duration::minutes(check_minutes as i64);
                 *next_sync_time.lock().unwrap() = Some(next_time.format("%H:%M:%S").to_string());
-
-                println!("🔄 Performing scheduled sync...");
-                Self::perform_single_sync(&current_config, &app_handle, &last_sync_time).await;
             }
         }
 
-        println!("✓ Sync scheduler stopped");
+        println!("✓ 后台自动同步已停止");
     }
 
-    async fn perform_single_sync(
+    async fn run_full_sync(
         config: &AppConfig,
         app_handle: &tauri::AppHandle,
         last_sync_time: &Arc<Mutex<Option<String>>>,
+        reason: &str,
     ) {
+        println!("🔄 自动同步（{reason}）");
         match sync::perform_sync(config).await {
             Ok(result) => {
-                let now = Local::now();
-                let time_str = now.format("%Y-%m-%d %H:%M:%S").to_string();
-                *last_sync_time.lock().unwrap() = Some(time_str.clone());
-
-                println!("✓ Sync completed successfully");
-                println!("  - Uploaded: {}", result.uploaded);
-                println!("  - Duplicate: {}", result.duplicate);
-                println!("  - Skipped: {}", result.skipped);
-                println!("  - Failed: {}", result.failed);
-
-                // 发送事件到前端
-                let _ = app_handle.emit("sync_completed", &result);
-
-                // 发送通知（如果启用）
-                Self::send_notification(app_handle, format!(
-                    "✓ 同步完成 - 上传: {}, 重复: {}, 失败: {}",
+                *last_sync_time.lock().unwrap() = Some(Local::now().format("%Y-%m-%d %H:%M:%S").to_string());
+                let _ = app_handle.emit("auto_sync_completed", &result);
+                println!(
+                    "✓ 自动同步完成 - 上传: {}, 重复: {}, 失败: {}",
                     result.uploaded, result.duplicate, result.failed
-                ));
+                );
             }
-            Err(e) => {
-                eprintln!("✗ Sync failed: {}", e);
-
-                // 发送事件到前端
-                let _ = app_handle.emit("sync_failed", e.to_string());
-
-                // 发送错误通知
-                Self::send_notification(app_handle, format!("✗ 同步失败: {}", e));
+            Err(err) => {
+                let message = err.to_string();
+                let _ = app_handle.emit("auto_sync_failed", message.clone());
+                eprintln!("✗ 自动同步失败: {message}");
             }
         }
     }
 
-    #[allow(unused_variables)]
-    fn send_notification(app_handle: &tauri::AppHandle, message: String) {
-        // 系统通知留待后续接入 tauri 的 notification feature
-        println!("📢 {}", message);
+    async fn run_pull_only(config: &AppConfig, app_handle: &tauri::AppHandle) {
+        match sync::pull_appdata(config).await {
+            Ok(bytes) => {
+                let _ = app_handle.emit("auto_pull_completed", bytes);
+                println!("✓ 已刷新行情数据（{bytes} 字节）");
+            }
+            Err(err) => {
+                let _ = app_handle.emit("auto_sync_failed", err.clone());
+                println!("ℹ 刷新行情跳过: {err}");
+            }
+        }
     }
 }
 

@@ -1,9 +1,9 @@
 {
-  "latest": "1.2.5",
+  "latest": "1.3.0",
   "minSupported": "1.0.0",
   "publishedAt": "2026-12-09",
   "releaseUrl": "https://github.com/wietrade/tsm-cn-app/releases/latest",
-  "notes": "修复同步失败：上传/下载接口改为 /api/v1（auction-scan、appdata）",
+  "notes": "全自动同步：启动即拉取行情，每 5 分钟检查新扫描并上传，游戏退出后立即上传",
   "downloads": {
     "windows": "https://github.com/wietrade/tsm-cn-app/releases/latest",
     "macos": "https://github.com/wietrade/tsm-cn-app/releases/latest",

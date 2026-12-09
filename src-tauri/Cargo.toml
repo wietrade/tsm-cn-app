@@ -1,6 +1,6 @@
 [package]
 name = "tsm-cn-app"
-version = "1.2.5"
+version = "1.3.0"
 description = "TSM CN App - Modern Cross-Platform Auction Price Sync"
 authors = ["TSM CN Community"]
 edition = "2021"
@@ -21,6 +21,7 @@ regex = "1.10"
 zip = { version = "2", features = ["deflate"] }
 sha2 = "0.10"
 tauri-plugin-opener = "2"
+sysinfo = { version = "0.33", default-features = false, features = ["system"] }
 
 [profile.release]
 opt-level = "z"

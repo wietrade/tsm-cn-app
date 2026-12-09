@@ -149,7 +149,12 @@ pub async fn perform_sync(config: &AppConfig) -> Result<SyncResult, Box<dyn std:
     };
 
     // 4. 下载聚合后的 AppData.lua 并写入 AppHelper
-    download_appdata(&client, &wow_dir, config, &realm_key, &region_key).await?;
+    let _bytes = download_appdata(&client, &wow_dir, config, &realm_key, &region_key).await?;
+
+    // 5. 记录签名：下轮巡检没有新数据就不用再传
+    if let Some(signature) = scan_signature(&config.wow_dir) {
+        save_uploaded_signature(&signature);
+    }
 
     Ok(result)
 }
@@ -248,6 +253,69 @@ fn collect_scans(wow_dir: &Path) -> Result<Vec<ScanRecord>, Box<dyn std::error::
     Ok(records)
 }
 
+/// 本地记录「已上传到服务器的最新扫描签名」，避免每次启动都重传
+fn uploaded_state_path() -> Option<PathBuf> {
+    dirs::home_dir().map(|home| home.join(".tsm_cn_app_uploaded.json"))
+}
+
+pub fn last_uploaded_signature() -> Option<String> {
+    let path = uploaded_state_path()?;
+    let content = std::fs::read_to_string(path).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&content).ok()?;
+    value.get("signature")?.as_str().map(|s| s.to_string())
+}
+
+fn save_uploaded_signature(signature: &str) {
+    let Some(path) = uploaded_state_path() else { return };
+    let payload = serde_json::json!({
+        "signature": signature,
+        "updatedAt": chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+    });
+    if let Ok(text) = serde_json::to_string_pretty(&payload) {
+        let _ = std::fs::write(path, text);
+    }
+}
+
+/// 扫描数据签名：最近一次扫描时间 + 扫描条数；用于判断「有没有新数据」
+pub fn scan_signature(wow_dir: &str) -> Option<String> {
+    let records = collect_scans(Path::new(wow_dir)).ok()?;
+    let latest = records.iter().map(|r| r.scanned_at).max()?;
+    Some(format!("{}#{}", latest, records.len()))
+}
+
+/// 最近一次扫描所属的服务器/区域，用于下载 AppData
+pub fn latest_scope(wow_dir: &str) -> Option<(String, String)> {
+    let records = collect_scans(Path::new(wow_dir)).ok()?;
+    let latest = records.iter().max_by_key(|r| r.scanned_at)?;
+    Some((latest.realm_key.clone(), latest.region_key.clone()))
+}
+
+/// 游戏是否正在运行（Wow.exe / WowClassic.exe）
+pub fn game_running() -> bool {
+    use sysinfo::{ProcessRefreshKind, RefreshKind, System};
+    let mut system = System::new_with_specifics(
+        RefreshKind::nothing().with_processes(ProcessRefreshKind::nothing()),
+    );
+    system.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+    system.processes().values().any(|process| {
+        let name = process.name().to_string_lossy().to_ascii_lowercase();
+        let stem = name.strip_suffix(".exe").unwrap_or(&name);
+        matches!(stem, "wow" | "wowclassic" | "wow-64" | "wowt")
+    })
+}
+
+/// 只拉取（不要求有新数据）：下载聚合后的 AppData.lua
+pub async fn pull_appdata(config: &AppConfig) -> Result<usize, String> {
+    let (realm_key, region_key) = latest_scope(&config.wow_dir)
+        .ok_or_else(|| "还没有扫描记录，无法确定服务器/区域".to_string())?;
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(60))
+        .build()
+        .map_err(|e| e.to_string())?;
+    download_appdata(&client, Path::new(&config.wow_dir), config, &realm_key, &region_key)
+        .await
+        .map_err(|e| e.to_string())
+}
 async fn upload_scan(
     client: &reqwest::Client,
     config: &AppConfig,
@@ -305,7 +373,7 @@ async fn download_appdata(
     config: &AppConfig,
     realm_key: &str,
     region_key: &str,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<usize, Box<dyn std::error::Error>> {
     let url = format!("{}/api/v1/appdata", config.server_url.trim_end_matches('/'));
 
     let response = client
@@ -344,7 +412,7 @@ async fn download_appdata(
         content.lines().count()
     );
 
-    Ok(())
+    Ok(content.len())
 }
 fn install_required_addons(wow_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let addons_dir = wow_dir.join("Interface/AddOns");
@@ -396,5 +464,6 @@ mod tests {
         assert_eq!(lines.len(), 2);
         assert!(lines[0].starts_with("1796811756#R#G#"));
     }
+
 
 }

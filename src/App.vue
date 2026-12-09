@@ -128,13 +128,14 @@
             </div>
 
             <div v-if="config.auto_sync" class="interval-setting">
-              <label>同步间隔（分钟）</label>
+              <label>检查间隔（分钟）</label>
               <input
                 v-model.number="config.interval"
                 type="number"
-                min="5"
+                min="1"
                 max="60"
               />
+              <span class="hint">启动时自动拉取行情；每到间隔检查有无新扫描，有就上传；游戏退出后立即上传</span>
             </div>
           </div>
 
@@ -309,13 +310,14 @@ import { ref, onMounted, computed } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 import { openUrl } from '@tauri-apps/plugin-opener'
+import { listen } from '@tauri-apps/api/event'
 
 const DEFAULTS = {
   wow_dir: '',
   server_url: 'https://api-tsmcn.nowhub.org',
   api_key: '',
   auto_sync: true,
-  interval: 15,
+  interval: 5,
   theme: 'system',        // system | light | dark
   close_action: 'exit',   // exit | tray
   game_paths: {},         // 版本 key -> 该版本 Wow.exe / WowClassic.exe 完整路径
@@ -580,7 +582,25 @@ onMounted(async () => {
   await detectGameDir()
   rows.value.filter((row) => row.exePath).forEach((row) => { checkAddons(row) })
   checkAppUpdate()
+  registerAutoSyncListeners()
+  updateSchedulerStatus()
 })
+
+function registerAutoSyncListeners() {
+  listen('auto_sync_completed', (event) => {
+    const result = event.payload || {}
+    lastSyncResult.value = result
+    lastSyncTime.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
+    addLog(`✓ 自动同步完成 - 上传: ${result.uploaded}, 重复: ${result.duplicate}, 失败: ${result.failed}`, 'success')
+    statusMessage.value = '自动同步完成'
+  })
+  listen('auto_sync_failed', (event) => {
+    addLog(`自动同步提示: ${event.payload}`, 'warn')
+  })
+  listen('auto_pull_completed', (event) => {
+    addLog(`已自动刷新行情数据（${event.payload} 字节）`, 'info')
+  })
+}
 
 async function setTheme(value) {
   config.value.theme = value
