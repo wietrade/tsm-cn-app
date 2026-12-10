@@ -6,7 +6,7 @@
   "notes": "记录页维度拆细（服务器/阵营分离）、上传时携带 region=cn/mode/version/realm/faction/character，窗口与排版优化",
   "downloads": {
     "windows": "https://github.com/wietrade/tsm-cn/releases/download/app-v1.4.0/TSM.CN.App_1.4.0_x64_en-US.msi",
-    "macos": "https://github.com/wietrade/tsm-cn/releases/tag/app-v1.4.0",
-    "linux": "https://github.com/wietrade/tsm-cn/releases/tag/app-v1.4.0"
+    "macos": "https://github.com/wietrade/tsm-cn/releases/download/app-v1.4.0/TSM.CN.App_1.4.0_aarch64.dmg",
+    "linux": "https://github.com/wietrade/tsm-cn/releases/download/app-v1.4.0/TSM.CN.App_1.4.0_amd64.AppImage"
   }
 }
