@@ -1,12 +1,12 @@
 {
-  "latest": "1.4.2",
+  "latest": "1.4.3",
   "minSupported": "1.0.0",
   "publishedAt": "2026-12-10",
-  "releaseUrl": "https://github.com/wietrade/tsm-cn/releases/tag/app-v1.4.2",
-  "notes": "自动更新验证版：与 1.4.1 代码相同，仅版本号 +1，用于验证应用内自动更新",
+  "releaseUrl": "https://github.com/wietrade/tsm-cn/releases/tag/app-v1.4.3",
+  "notes": "自动更新可用版：清单请求带防缓存参数并优先走自建 API；更新失败会写入 ~/.tsm_cn_app.log",
   "downloads": {
-    "windows": "https://github.com/wietrade/tsm-cn/releases/download/app-v1.4.2/TSM.CN.App_1.4.2_x64_en-US.msi",
-    "macos": "https://github.com/wietrade/tsm-cn/releases/tag/app-v1.4.2",
-    "linux": "https://github.com/wietrade/tsm-cn/releases/tag/app-v1.4.2"
+    "windows": "https://github.com/wietrade/tsm-cn/releases/download/app-v1.4.3/TSM.CN.App_1.4.3_x64_en-US.msi",
+    "macos": "https://github.com/wietrade/tsm-cn/releases/tag/app-v1.4.3",
+    "linux": "https://github.com/wietrade/tsm-cn/releases/tag/app-v1.4.3"
   }
 }
